@@ -63,6 +63,16 @@ export function teamIssues(c: Team & { teamSizeMin: number; teamSizeMax: number 
 
 const UNREGISTERED: Record<string, string> = { pending: 'approval pending', rejected: 'rejected', withdrawn: 'withdrew' }
 
+/** An invitation alone cannot confirm a person's registration. Only joined team members have readable status. */
+export function teamRegistrationLabel(member: { joined: false } | { joined: true; status?: string }) {
+  if (!member.joined) return 'Registration not confirmed until the invite is accepted'
+  if (member.status === 'active') return 'Registered'
+  if (member.status === 'pending') return 'Registration awaiting approval'
+  if (member.status === 'rejected') return 'Registration not approved'
+  if (member.status === 'withdrawn') return 'Registration withdrawn'
+  return 'Not registered'
+}
+
 /** For organisers: team members without an active registration, e.g. ["Bo (not registered)", "Cy (approval pending)"]. */
 export function unregisteredMembers(c: Team): string[] {
   return c.team.filter((m) => c.registrations.get(m.userId) !== 'active').map((m) => `${m.name} (${UNREGISTERED[c.registrations.get(m.userId) ?? ''] ?? 'not registered'})`)

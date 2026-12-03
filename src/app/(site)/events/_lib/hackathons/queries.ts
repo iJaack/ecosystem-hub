@@ -125,6 +125,22 @@ export async function getTeamRegistrations(hackathonId: string, projectId: strin
   return { team, registrations: await getRegistrations(hackathonId, team.map((m) => m.userId)) }
 }
 
+/** An owner sees only the addresses they invited, never an account or registration looked up by email. */
+export async function listPendingTeamInvites(projectId: string, ownerId: string) {
+  return prisma.projectInvite.findMany({
+    where: {
+      projectId,
+      project: { members: { some: { userId: ownerId, role: 'owner' } } },
+      role: { in: TEAM_ROLES },
+      acceptedAt: null,
+      revokedAt: null,
+      expiresAt: { gt: new Date() },
+    },
+    orderBy: { createdAt: 'desc' },
+    select: { id: true, email: true },
+  })
+}
+
 /** The viewer's team submissions in this hackathon (via project membership, readers excluded), with entries and pinned versions. */
 export async function getMySubmissions(hackathonId: string, userId: string) {
   return prisma.submission.findMany({

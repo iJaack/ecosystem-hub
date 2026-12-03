@@ -175,7 +175,7 @@ export const deleteMilestone = action({ schema: z.object({ id: z.string().min(1)
 })
 
 export const inviteMember = action(
-  { schema: z.object({ projectId: z.string().min(1), email: z.string().trim().toLowerCase().email('Enter a valid email'), role: z.enum(ASSIGNABLE_ROLES) }), permission: 'user' },
+  { schema: z.object({ projectId: z.string().min(1), email: z.string().trim().toLowerCase().max(320).email('Enter a valid email'), role: z.enum(ASSIGNABLE_ROLES) }), permission: 'user' },
   async ({ projectId, email, role }, user) => {
     await requireOwner(projectId, user.id)
     const project = await prisma.project.findUnique({ where: { id: projectId }, include: { currentVersion: { select: { name: true } } } })
@@ -186,7 +186,7 @@ export const inviteMember = action(
     if (open >= MAX_OPEN_INVITES) throw new ActionError(`A project can have at most ${MAX_OPEN_INVITES} open invites - revoke some first`)
     if (!rateLimit(`project-invite:${user.id}`, { limit: INVITES_PER_HOUR, windowMs: 3_600_000 }).ok) throw new ActionError('Too many invites sent - try again in an hour')
     const token = crypto.randomBytes(32).toString('base64url')
-    await prisma.$transaction([
+    const [, invite] = await prisma.$transaction([
       prisma.projectInvite.updateMany({ where: { projectId, email, acceptedAt: null, revokedAt: null }, data: { revokedAt: new Date() } }),
       prisma.projectInvite.create({ data: { projectId, email, role, tokenHash: hashToken(token), invitedById: user.id, expiresAt: new Date(Date.now() + INVITE_DAYS * 86_400_000) } }),
     ])
@@ -208,7 +208,7 @@ export const inviteMember = action(
         </td></tr>`,
       }),
     }).catch(() => {})) // logged by sendMail
-    await recordAudit({ actorId: user.id, action: 'project.invite.create', entityType: 'Project', entityId: projectId, after: { email, role } })
+    await recordAudit({ actorId: user.id, action: 'project.invite.create', entityType: 'Project', entityId: projectId, after: { inviteId: invite.id, role } })
     revalidatePath(`/projects/${project.slug}`)
     return null
   },
