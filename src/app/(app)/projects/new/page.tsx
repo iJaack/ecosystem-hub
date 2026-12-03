@@ -6,6 +6,7 @@ import { reportRejectedNext, requireUser } from '@/lib/guards'
 import { textParam } from '@/lib/params'
 import { safeNext } from '@/lib/safe-next'
 import { ProjectForm } from '../_components/project-form'
+import { projectRequirementsForReturn } from '../_lib/queries'
 
 export const metadata: Metadata = { title: 'New project', robots: { index: false } }
 
@@ -13,11 +14,15 @@ export default async function NewProjectPage({ searchParams }: { searchParams: P
   const user = await requireUser()
   const nextParam = textParam((await searchParams).next, 2000)
   await reportRejectedNext(nextParam)
-  const me = await prisma.user.findUnique({ where: { id: user.id }, select: { country: true } })
+  const next = nextParam ? safeNext(nextParam) : null
+  const [me, optionalProjectFields] = await Promise.all([
+    prisma.user.findUnique({ where: { id: user.id }, select: { country: true } }),
+    projectRequirementsForReturn(next),
+  ])
   return (
     <div>
       <PageHeader title="New project" description="You can change everything later - each save becomes a new version." />
-      <ProjectForm next={nextParam ? safeNext(nextParam) : null} countries={COUNTRIES} defaultCountry={me?.country} />
+      <ProjectForm next={next} optionalProjectFields={optionalProjectFields} countries={COUNTRIES} defaultCountry={me?.country} />
     </div>
   )
 }

@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { videoPreview } from '@/lib/demo-video'
 import { isCountryCode } from '@/lib/countries'
 import { PROJECT_MATURITY, type ProjectMaturity } from '@/lib/project-maturity'
 import { DEFAULT_NETWORK, PROJECT_NETWORKS, type ProjectNetwork } from '@/lib/project-networks'
@@ -52,7 +53,6 @@ const isoDate = isoDateFor()
 
 const NETWORK_KEYS = Object.keys(PROJECT_NETWORKS) as [ProjectNetwork, ...ProjectNetwork[]]
 
-const VIDEO_HOSTS = /(^|\.)(youtube\.com|youtu\.be|loom\.com|vimeo\.com)$/i
 // Matched on the hostname: "bloom.com" or a repo named "loom.com-clone" is not a video link.
 const VIDEO_ONLY_HOSTS = /(^|\.)(youtube\.com|youtu\.be|loom\.com)$/i
 const hostOf = (u: string) => { try { return new URL(u).hostname } catch { return '' } }
@@ -77,7 +77,7 @@ export const projectFieldsSchema = z
     country: z.string().nullable().optional().transform((v) => v || null).refine((c) => !c || isCountryCode(c), 'Pick a country from the list'),
     githubRepos: linkList(10, 'repository links', 'Code repositories: '),
     demoLinks: linkList(10, 'demo links', 'Demo and other links: ').refine((a) => !a.some((u) => VIDEO_ONLY_HOSTS.test(hostOf(u))), 'Demo and other links: put YouTube and Loom links in the demo video field'),
-    videoUrl: optionalUrlFor('Demo video: ').refine((u) => !u || VIDEO_HOSTS.test(new URL(u).hostname), 'Demo video: use a YouTube, Loom or Vimeo link'),
+    videoUrl: optionalUrlFor('Demo video: ').refine((u) => !u || !!videoPreview(u), 'Demo video: use a direct YouTube, Loom or Vimeo video link'),
     logoUrl: optionalUrl,
     coverUrl: optionalUrl,
     screenshots: z.array(httpUrl).max(5, 'At most 5 screenshots'),

@@ -22,7 +22,8 @@ test('links: http(s) only, no duplicates, video hosts restricted, Loom not a dem
   assert.equal(parse({ githubRepos: ['javascript:alert(1)'] }).success, false)
   assert.equal(parse({ githubRepos: ['https://github.com/a/b', 'https://GITHUB.com/a/b'] }).success, false)
   assert.equal(parse({ videoUrl: 'https://evil.io/v' }).success, false)
-  assert.equal(parse({ videoUrl: 'https://youtu.be/abc' }).success, true)
+  assert.equal(parse({ videoUrl: 'https://youtu.be/dQw4w9WgXcQ' }).success, true)
+  assert.equal(parse({ videoUrl: 'https://youtube.com/@channel' }).success, false)
   assert.equal(parse({ demoLinks: ['https://www.loom.com/share/x'] }).success, false)
 })
 
@@ -37,6 +38,7 @@ test('limits from builders-hub: name 60, short 280, 5 screenshots, other categor
 
 test('project stage is required and limited to the known stages', () => {
   assert.equal(parse({ maturity: undefined }).success, false)
+  assert.equal(parse({ maturity: null as never }).success, false)
   assert.equal(parse({ maturity: '' as never }).success, false)
   assert.equal(projectFieldsSchema.parse({ ...base, maturity: 'mvp' }).maturity, 'mvp')
   assert.equal(parse({ maturity: 'unicorn' as never }).success, false)
@@ -66,6 +68,15 @@ test('submission readiness lists what is missing (builders-hub required set)', (
   const rest = { maturity: 'mvp', fullDescription: 'x', techDescription: 'y', techStack: ['Solidity'], githubRepos: ['https://github.com/a/b'] }
   assert.deepEqual(missingForSubmission({ ...rest, demoLinks: [], websiteUrl: 'https://a.io' }), [], 'a website stands in for a demo link')
   assert.deepEqual(missingForSubmission({ ...rest, demoLinks: [], websiteUrl: null }), ['Website or demo link'])
+})
+
+test('hackathon overrides waive only the configured requirements and can require a direct demo video', () => {
+  const project = { ...projectFieldsSchema.parse(base), fullDescription: '', websiteUrl: 'https://example.com' }
+  assert.deepEqual(missingForSubmission(project), ['Full description'])
+  assert.deepEqual(missingForSubmission(project, ['fullDescription']), ['Demo video'])
+  assert.deepEqual(missingForSubmission({ ...project, videoUrl: 'https://www.youtube.com/' }, ['fullDescription']), ['Demo video'])
+  assert.deepEqual(missingForSubmission({ ...project, videoUrl: 'https://vimeo.com/123456789' }, ['fullDescription']), [])
+  assert.deepEqual(missingForSubmission({ ...project, maturity: null }, ['maturity', 'fullDescription', 'videoUrl']), [])
 })
 
 test('saving: no-op when unchanged, edit the draft in place, or start a new draft after a sealed version', async () => {
@@ -119,7 +130,7 @@ test('link and date errors name their field; only real video hosts are kept out 
   assert.equal(msg({ websiteUrl: 'not a link' }), 'Website: Enter a full link, e.g. https://example.com')
   assert.equal(msg({ githubRepos: ['not a link'] }), 'Code repositories: Enter a full link, e.g. https://example.com')
   assert.equal(msg({ demoLinks: ['not a link'] }), 'Demo and other links: Enter a full link, e.g. https://example.com')
-  assert.equal(msg({ videoUrl: 'https://example.com/v' }), 'Demo video: use a YouTube, Loom or Vimeo link')
+  assert.equal(msg({ videoUrl: 'https://example.com/v' }), 'Demo video: use a direct YouTube, Loom or Vimeo video link')
   assert.equal(msg({ launchDate: '2026-13-45' }), 'Launch date: Pick a valid date')
   assert.equal(msg({ demoLinks: ['https://www.loom.com/share/1'] }), 'Demo and other links: put YouTube and Loom links in the demo video field')
   assert.deepEqual(projectFieldsSchema.parse({ ...base, demoLinks: ['bloom.com/app', 'https://github.com/x/loom.com-clone'] }).demoLinks, ['https://bloom.com/app', 'https://github.com/x/loom.com-clone'])

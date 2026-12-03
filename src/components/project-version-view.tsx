@@ -1,5 +1,6 @@
-import { Code2, Globe, PlayCircle } from 'lucide-react'
+import { Code2, Globe } from 'lucide-react'
 import type { ProjectVersion } from '@prisma/client'
+import { DemoVideoPreview } from '@/components/demo-video-preview'
 import { CopyButton } from '@/components/copy-button'
 import { LightboxImage } from '@/components/image-lightbox'
 import { Markdown } from '@/components/markdown'
@@ -70,13 +71,14 @@ export function ProjectVersionView({ version: v, hideCountry = false, titleAs: T
         </div>
       </header>
 
-      {(v.githubRepos.length > 0 || v.demoLinks.length > 0 || v.videoUrl) && (
+      {(v.githubRepos.length > 0 || v.demoLinks.length > 0) && (
         <div className="flex flex-wrap gap-2">
           {v.githubRepos.map((u) => <LinkButton key={u} href={u} icon={socialPlatform(u) === 'github' ? <SocialIcon platform="github" className="size-4 shrink-0" /> : <Code2 className="size-4 shrink-0" aria-hidden />}>{host(u) === 'github.com' ? new URL(u).pathname.slice(1) : host(u)}</LinkButton>)}
           {v.demoLinks.map((u) => <LinkButton key={u} href={u} icon={<Globe className="size-4 shrink-0" aria-hidden />}>{host(u)}</LinkButton>)}
-          {v.videoUrl && <LinkButton href={v.videoUrl} icon={<PlayCircle className="size-4 shrink-0" aria-hidden />}>Demo video</LinkButton>}
         </div>
       )}
+
+      <DemoVideoPreview url={v.videoUrl} allowLegacyLink />
 
       {v.techStack.length > 0 && (
         <ul className="flex flex-wrap gap-1.5" aria-label="Tech stack">

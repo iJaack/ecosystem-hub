@@ -21,9 +21,9 @@ import { cn } from '@/lib/utils'
 
 type ProjectOption = { id: string; slug: string; name: string; tagline: string; imageUrl: string | null; maturity: string | null; versionNumber: number; sealed: boolean; members: number; submittedVersion: number | null; missing: string[] }
 
-type CountryProps = { countries: { code: string; name: string }[]; defaultCountry: string | null }
+type CountryProps = { optionalProjectFields: readonly string[]; countries: { code: string; name: string }[]; defaultCountry: string | null }
 
-function NewProjectDialog({ onCreated, primary, countries, defaultCountry }: { onCreated: (id: string) => void; primary?: boolean } & CountryProps) {
+function NewProjectDialog({ onCreated, primary, countries, defaultCountry, optionalProjectFields }: { onCreated: (id: string) => void; primary?: boolean } & CountryProps) {
   const [open, setOpen] = useState(false)
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -37,6 +37,7 @@ function NewProjectDialog({ onCreated, primary, countries, defaultCountry }: { o
           <DialogDescription>Create it here - it’s selected for this submission when you save. Invite teammates from the project page.</DialogDescription>
         </DialogHeader>
         <ProjectForm
+          optionalProjectFields={optionalProjectFields}
           countries={countries}
           defaultCountry={defaultCountry}
           onCancel={() => setOpen(false)}
@@ -86,7 +87,7 @@ export function SubmitForm(props: {
     return (
       <div className="text-center">
         <p className="text-fg-body">You need a project to submit. Create one - your teammates join it by invite.</p>
-        <div className="mt-6"><NewProjectDialog primary onCreated={setProjectId} countries={props.countries} defaultCountry={props.defaultCountry} /></div>
+        <div className="mt-6"><NewProjectDialog primary onCreated={setProjectId} optionalProjectFields={props.optionalProjectFields} countries={props.countries} defaultCountry={props.defaultCountry} /></div>
       </div>
     )
   }
@@ -110,7 +111,7 @@ export function SubmitForm(props: {
       <fieldset>
         <div className="mb-3 flex items-center justify-between gap-3">
           <legend className="text-lg">Project</legend>
-          {props.canCreate && <NewProjectDialog onCreated={setProjectId} countries={props.countries} defaultCountry={props.defaultCountry} />}
+          {props.canCreate && <NewProjectDialog onCreated={setProjectId} optionalProjectFields={props.optionalProjectFields} countries={props.countries} defaultCountry={props.defaultCountry} />}
         </div>
         <div className="grid gap-3">
           {props.projects.map((p) => (

@@ -71,7 +71,7 @@ export default async function SubmitPage({ params, searchParams }: { params: Pro
           submitPath={`/events/${slug}/submit`}
           hackathonId={h.id}
           stageId={stage.id}
-          projects={projects.map((p) => ({ id: p.id, slug: p.slug, name: p.currentVersion?.name ?? '', tagline: p.currentVersion?.shortDescription ?? '', imageUrl: p.currentVersion?.logoUrl ?? p.currentVersion?.coverUrl ?? null, maturity: p.currentVersion?.maturity ?? null, versionNumber: p.currentVersion?.number ?? 0, sealed: !!p.currentVersion?.sealedAt, members: p._count.members, submittedVersion: submittedTo(p.id), missing: p.currentVersion ? missingForSubmission(p.currentVersion) : [] }))}
+          projects={projects.map((p) => ({ id: p.id, slug: p.slug, name: p.currentVersion?.name ?? '', tagline: p.currentVersion?.shortDescription ?? '', imageUrl: p.currentVersion?.logoUrl ?? p.currentVersion?.coverUrl ?? null, maturity: p.currentVersion?.maturity ?? null, versionNumber: p.currentVersion?.number ?? 0, sealed: !!p.currentVersion?.sealedAt, members: p._count.members, submittedVersion: submittedTo(p.id), missing: p.currentVersion ? missingForSubmission(p.currentVersion, h.optionalProjectFields) : [] }))}
           projectId={projectId}
           canCreate={!only}
           tracks={h.tracks}
@@ -84,6 +84,7 @@ export default async function SubmitPage({ params, searchParams }: { params: Pro
           initialPreexisting={entry?.preexistingIdea ?? false}
           initialBuilt={entry?.builtDuringEvent ?? ''}
           submittedVersion={entry?.projectVersion.number ?? null}
+          optionalProjectFields={h.optionalProjectFields}
           countries={COUNTRIES}
           defaultCountry={me?.country ?? null}
         />

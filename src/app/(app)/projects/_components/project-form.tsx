@@ -19,6 +19,9 @@ import { NativeSelect } from '@/components/ui/native-select'
 import { Textarea } from '@/components/ui/textarea'
 import { createProject, saveProject } from '../_lib/actions'
 import { CircleCheck, CircleDashed } from 'lucide-react'
+import { DemoVideoPreview } from '@/components/demo-video-preview'
+import { DEMO_VIDEO_HINT } from '@/lib/demo-video'
+import { DEFAULT_OPTIONAL_PROJECT_FIELDS, PROJECT_REQUIREMENTS, PROJECT_REQUIREMENT_KEYS, type ProjectRequirement } from '@/lib/project-requirements'
 import { PROJECT_MATURITY, type ProjectMaturity } from '@/lib/project-maturity'
 import { DEFAULT_NETWORK, PROJECT_NETWORKS, type ProjectNetwork } from '@/lib/project-networks'
 import { MilestoneList, type Milestone } from './milestones'
@@ -39,8 +42,6 @@ function Counter({ value, max }: { value: string; max: number }) {
 }
 
 const BASICS = ['Project name', 'Short description', 'Project stage'] as const
-// Stage is also in missingForSubmission (old versions lack it); here it's a basic, required to save.
-const FOR_SUBMISSION = ['Full description', 'How it’s made', 'Tech stack', 'Code repository', 'Website or demo link'] as const
 
 function Checklist({ title, items, missing }: { title: string; items: readonly string[]; missing: string[] }) {
   return (
@@ -62,12 +63,13 @@ function Checklist({ title, items, missing }: { title: string; items: readonly s
 }
 
 /** Live checklist: basics (required to save) + what hackathon / grant submissions require (builders-hub's "complete" set). */
-function SubmissionReadiness({ f }: { f: ProjectFields }) {
-  const missing = [...(f.name.trim() ? [] : ['Project name']), ...(f.shortDescription.trim() ? [] : ['Short description']), ...missingForSubmission(f)]
+function SubmissionReadiness({ f, optional }: { f: ProjectFields; optional: readonly string[] }) {
+  const required = PROJECT_REQUIREMENT_KEYS.filter((key) => key !== 'maturity' && !optional.includes(key)).map((key) => PROJECT_REQUIREMENTS[key])
+  const missing = [...(f.name.trim() ? [] : ['Project name']), ...(f.shortDescription.trim() ? [] : ['Short description']), ...missingForSubmission(f, optional.filter((key) => key !== 'maturity'))]
   return (
     <section aria-label="What this project needs" className="grid gap-5 rounded-xl border border-line p-5">
       <Checklist title="Basic data - required to save" items={BASICS} missing={missing} />
-      <Checklist title="For hackathon or grant submissions" items={FOR_SUBMISSION} missing={missing} />
+      {required.length > 0 && <Checklist title="Required for submission" items={required} missing={missing} />}
       <p className="text-xs text-fg-faint"><span aria-hidden className="text-destructive">*</span> required to save · “for submissions” needed to submit · the rest is optional.</p>
     </section>
   )
@@ -78,11 +80,12 @@ function SubmissionReadiness({ f }: { f: ProjectFields }) {
  * `onSaved`: embedded use (dialog) - called instead of navigating.
  * `countries` comes from the server (Intl names differ between Node and browsers); `defaultCountry` prefills a new project (the creator's profile country).
  */
-export function ProjectForm({ projectId, slug, initial, next, onSaved, onCancel, countries, defaultCountry }: { projectId?: string; slug?: string; initial?: ProjectFields; next?: string | null; onSaved?: (p: { id: string; slug: string }) => void; onCancel?: () => void; countries: { code: string; name: string }[]; defaultCountry?: string | null }) {
+export function ProjectForm({ projectId, slug, initial, next, onSaved, onCancel, countries, defaultCountry, optionalProjectFields = DEFAULT_OPTIONAL_PROJECT_FIELDS }: { optionalProjectFields?: readonly string[]; projectId?: string; slug?: string; initial?: ProjectFields; next?: string | null; onSaved?: (p: { id: string; slug: string }) => void; onCancel?: () => void; countries: { code: string; name: string }[]; defaultCountry?: string | null }) {
   const router = useRouter()
   const [f, setF] = useState<ProjectFields>(initial ?? { ...EMPTY, country: defaultCountry ?? null })
   const [pending, start] = useTransition()
   const set = <K extends keyof ProjectFields>(k: K, v: ProjectFields[K]) => setF((p) => ({ ...p, [k]: v }))
+  const submissionLabel = (key: ProjectRequirement, label: string = PROJECT_REQUIREMENTS[key]) => `${label}${optionalProjectFields.includes(key) ? ' (optional)' : ' (for submissions)'}`
   const owner = projectId ?? 'new'
   // New projects only: milestones are created with the project; afterwards they're edited live on the project page.
   const [milestones, setMilestones] = useState<Milestone[]>([])
@@ -109,7 +112,7 @@ export function ProjectForm({ projectId, slug, initial, next, onSaved, onCancel,
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start">
       {/* First in the DOM so it leads on mobile; right-hand sticky column from lg. Outside the <form>: the milestone dialogs have their own forms. */}
       <aside className="grid gap-6 lg:sticky lg:top-24 lg:order-last lg:max-h-[calc(100dvh-7rem)] lg:overflow-y-auto">
-        <SubmissionReadiness f={f} />
+        <SubmissionReadiness f={f} optional={optionalProjectFields} />
         {!projectId && (
           <section aria-labelledby="ms-heading" className="rounded-xl border border-line p-5">
             <h2 id="ms-heading" className="mb-3 text-sm text-fg-heading">Milestones</h2>
@@ -141,7 +144,7 @@ export function ProjectForm({ projectId, slug, initial, next, onSaved, onCancel,
               <Textarea id="short" value={f.shortDescription} onChange={(e) => set('shortDescription', e.target.value)} required maxLength={280} rows={2} />
               <div className="flex justify-end"><Counter value={f.shortDescription} max={280} /></div>
             </Field>
-            <MarkdownField id="full" label="Full description (for submissions)" hint="The problem, how it works, what's built on Avalanche." value={f.fullDescription} onChange={(t) => set('fullDescription', t)} rows={10} maxLength={20_000} />
+            <MarkdownField id="full" label={submissionLabel('fullDescription')} hint="The problem, how it works, what's built on Avalanche." value={f.fullDescription} onChange={(t) => set('fullDescription', t)} rows={10} maxLength={20_000} />
             <div className="grid gap-6 sm:grid-cols-2">
               <Field id="maturity" label="Project stage" required hint={f.maturity ? PROJECT_MATURITY[f.maturity].hint : 'How far the project is - from idea to established with users.'}>
                 <NativeSelect id="maturity" required value={f.maturity ?? ''} onChange={(e) => set('maturity', e.target.value as ProjectMaturity)}>
@@ -168,11 +171,11 @@ export function ProjectForm({ projectId, slug, initial, next, onSaved, onCancel,
 
         <SectionCard title="How it's made">
           <div className="grid gap-6">
-            <Field id="tech" label="Tech stack (for submissions)" hint="Pick the main languages, frameworks and tools.">
+            <Field id="tech" label={submissionLabel('techStack')} hint="Pick the main languages, frameworks and tools.">
               <TagInput id="tech" value={f.techStack} onChange={(v) => set('techStack', v)} suggestions={TECH_STACK_DEFAULTS} placeholder="Add technology" maxLength={30} />
             </Field>
-            <MarkdownField id="how" label="How it's made (for submissions)" hint='Describe the stack, APIs and integrations. Mention any innovative or "hacky" parts worth highlighting.' value={f.techDescription} onChange={(t) => set('techDescription', t)} rows={6} maxLength={10_000} />
-            <Field id="repos" label="Code repositories (for submissions)" hint="Must be public. If design-only, link a Figma file.">
+            <MarkdownField id="how" label={submissionLabel('techDescription')} hint='Describe the stack, APIs and integrations. Mention any innovative or "hacky" parts worth highlighting.' value={f.techDescription} onChange={(t) => set('techDescription', t)} rows={6} maxLength={10_000} />
+            <Field id="repos" label={submissionLabel('githubRepos', 'Code repositories')} hint="Must be public. If design-only, link a Figma file.">
               <ValueListInput id="repos" value={f.githubRepos} onChange={(v) => set('githubRepos', v)} placeholder="https://github.com/user/repo" />
             </Field>
             <Field id="addr" label="Deployed contract addresses">
@@ -195,12 +198,13 @@ export function ProjectForm({ projectId, slug, initial, next, onSaved, onCancel,
 
         <SectionCard title="Demo & media">
           <div className="grid gap-6">
-            <Field id="demo" label="Demo and other links" hint="Live demo, deck, Google Drive folder… Submissions need a demo link or the website above. YouTube and Loom go in the video field.">
+            <Field id="demo" label="Demo and other links" hint={optionalProjectFields.includes('demoLinks') ? 'Live demo, deck or Google Drive folder. YouTube and Loom go in the video field.' : 'For submissions, add a demo link or the website above. YouTube and Loom go in the video field.'}>
               <ValueListInput id="demo" value={f.demoLinks} onChange={(v) => set('demoLinks', v)} placeholder="https://yoursite.com" />
             </Field>
-            <Field id="video" label="Demo video" hint="YouTube, Loom or Vimeo. At least 720p, clear audio, no background music.">
+            <Field id="video" label={submissionLabel('videoUrl')} hint={`${DEMO_VIDEO_HINT} At least 720p, clear audio, no background music.`}>
               <Input id="video" type="url" value={f.videoUrl ?? ''} onChange={(e) => set('videoUrl', e.target.value)} placeholder="https://youtube.com/…" className="h-11" />
             </Field>
+            <DemoVideoPreview url={f.videoUrl} />
             <ImageUploadField kind="project-cover" ownerId={owner} value={f.coverUrl} onChange={(v) => set('coverUrl', v)} label="Cover image" />
             <fieldset className="space-y-3">
               <legend className="text-sm">Screenshots <span className="text-fg-faint">- up to 5</span></legend>

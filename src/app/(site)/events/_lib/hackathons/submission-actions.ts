@@ -36,8 +36,6 @@ export const submitToStage = action(
 
     const project = await prisma.project.findUnique({ where: { id: projectId }, include: { currentVersion: true, members: { include: { user: { select: { id: true, name: true } } } } } })
     if (!project || project.archivedAt || !project.currentVersionId || !project.currentVersion) throw new ActionError('Project not found')
-    const missing = missingForSubmission(project.currentVersion)
-    if (missing.length) throw new ActionError(`Complete your project first - missing: ${missing.join(', ')}`)
     const teamMembers = project.members.filter((m) => canEditProject(m.role)) // readers aren't on the hackathon team
     const team = teamMembers.map((m) => m.userId)
 
@@ -77,6 +75,8 @@ export const submitToStage = action(
       }
       // Seal the project's draft (or reuse the latest sealed version if nothing changed since).
       const current = await tx.projectVersion.findUniqueOrThrow({ where: { id: project.currentVersionId! } })
+      const missing = missingForSubmission(current, h.optionalProjectFields)
+      if (missing.length) throw new ActionError(`Complete your project first - missing: ${missing.join(', ')}`)
       if (planSeal(current) === 'seal-draft') {
         const stageLabel = h.stages.length > 1 ? ` - ${stage.name}` : ''
         await tx.projectVersion.update({ where: { id: current.id }, data: { sealedAt: new Date(), note: submissionNote(`${h.event.name}${stageLabel}`) } })
