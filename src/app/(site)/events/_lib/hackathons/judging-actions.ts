@@ -12,6 +12,7 @@ import { hackathonTargetName, recordProjectActivity } from '@/lib/project-activi
 import { brandedShell, button, CELL, esc, PARA } from '@/lib/email-template'
 import { sendMail } from '@/lib/mailer'
 import { assignRandom, entryTracks, isConflicted, judgeEligibility, weightedTotal, type Pair } from './judging'
+import { activeAward, convertLegacyPublication, lockAwardPublication } from './award-publication-store'
 import { assertManage } from './manage'
 import { judgingOpen, prizePlaces } from './rules'
 
@@ -225,19 +226,28 @@ export const setSubmissionStatus = action({ schema: z.object({ hackathonId: id, 
 
 export const setAward = action({ schema: z.object({ hackathonId: id, prizeId: id, placement: z.number().int().min(1).max(100), submissionId: z.string().optional().transform((v) => v || null) }), permission: 'user' }, async ({ hackathonId, prizeId, placement, submissionId }, user) => {
   const h = await assertManage(hackathonId, user)
-  const prize = await prisma.hackathonPrize.findFirst({ where: { id: prizeId, hackathonId } })
-  if (!prize) throw new ActionError('Prize not found')
-  if (!prizePlaces(prize).includes(placement)) throw new ActionError('That place isn’t part of this prize')
-  if (submissionId) {
-    const sub = await prisma.submission.findFirst({ where: { id: submissionId, hackathonId, status: 'active' } })
-    if (!sub) throw new ActionError('Submission not found')
-    if (prize.trackId && !sub.trackIds.includes(prize.trackId)) throw new ActionError('That team didn’t enter this prize’s track')
-    if (await prisma.award.count({ where: { prizeId, submissionId, placement: { not: placement } } })) throw new ActionError('That team already has another place of this prize')
-    await prisma.award.upsert({ where: { prizeId_placement: { prizeId, placement } }, create: { prizeId, placement, submissionId }, update: { submissionId } })
-  } else {
-    await prisma.award.deleteMany({ where: { prizeId, placement } })
-  }
-  await recordAudit({ actorId: user.id, action: 'hackathon.award.set', entityType: 'HackathonPrize', entityId: prizeId, after: { placement, submissionId } })
+  const before = await prisma.$transaction(async (tx) => {
+    await lockAwardPublication(tx, hackathonId)
+    await convertLegacyPublication(tx, hackathonId)
+    const prize = await tx.hackathonPrize.findFirst({ where: { id: prizeId, hackathonId }, include: { awards: { where: { placement } } } })
+    if (!prize) throw new ForbiddenError('Unknown prize')
+    if (!prizePlaces(prize).includes(placement)) throw new ActionError('That place isn’t part of this prize')
+    const previous = { placement, submissionId: prize.awards[0]?.submissionId ?? null, publishedAt: prize.publishedAt }
+    if (previous.submissionId === submissionId) return null
+    if (submissionId) {
+      const sub = await tx.submission.findFirst({ where: { ...activeAward.submission, id: submissionId, hackathonId } })
+      if (!sub) throw new ActionError('Submission not found')
+      if (prize.trackId && !sub.trackIds.includes(prize.trackId)) throw new ActionError('That team didn’t enter this prize’s track')
+      if (await tx.award.count({ where: { prizeId, submissionId, placement: { not: placement } } })) throw new ActionError('That team already has another place of this prize')
+      await tx.award.upsert({ where: { prizeId_placement: { prizeId, placement } }, create: { prizeId, placement, submissionId }, update: { submissionId } })
+    } else {
+      await tx.award.deleteMany({ where: { prizeId, placement } })
+    }
+    // Do not announce a changed winner until an organiser explicitly republishes this prize.
+    if (prize.publishedAt) await tx.hackathonPrize.update({ where: { id: prizeId }, data: { publishedAt: null } })
+    return previous
+  })
+  if (before) await recordAudit({ actorId: user.id, action: 'hackathon.award.set', entityType: 'HackathonPrize', entityId: prizeId, before, after: { placement, submissionId, publishedAt: null } })
   revalidatePath(`/manage/hackathons/${hackathonId}`, 'layout')
   revalidatePath(`/events/${h.event.slug}`, 'layout')
   return null
@@ -245,9 +255,35 @@ export const setAward = action({ schema: z.object({ hackathonId: id, prizeId: id
 
 export const setResultsPublished = action({ schema: z.object({ hackathonId: id, published: z.boolean() }), permission: 'user' }, async ({ hackathonId, published }, user) => {
   const h = await assertManage(hackathonId, user)
-  if (published && !(await prisma.award.count({ where: { prize: { hackathonId }, submission: { status: 'active' } } }))) throw new ActionError('Award at least one prize first')
-  await prisma.hackathon.update({ where: { id: hackathonId }, data: { resultsPublishedAt: published ? new Date() : null } })
-  await recordAudit({ actorId: user.id, action: published ? 'hackathon.results.publish' : 'hackathon.results.unpublish', entityType: 'Hackathon', entityId: hackathonId })
+  const change = await prisma.$transaction(async (tx) => {
+    await lockAwardPublication(tx, hackathonId)
+    await convertLegacyPublication(tx, hackathonId)
+    const prizes = await tx.hackathonPrize.findMany({ where: { hackathonId }, select: { id: true, publishedAt: true, awards: { where: activeAward, take: 1, select: { id: true } } } })
+    if (published && !prizes.some((p) => p.awards.length)) throw new ActionError('Award at least one prize first')
+    const changed = prizes.filter((p) => published ? !p.publishedAt && p.awards.length > 0 : !!p.publishedAt)
+    const publishedAt = published ? new Date() : null
+    await tx.hackathonPrize.updateMany({ where: { hackathonId, id: { in: changed.map((p) => p.id) } }, data: { publishedAt } })
+    return { before: changed.map(({ id, publishedAt }) => ({ id, publishedAt })), after: changed.map(({ id }) => ({ id, publishedAt })) }
+  })
+  await recordAudit({ actorId: user.id, action: published ? 'hackathon.results.publish' : 'hackathon.results.unpublish', entityType: 'Hackathon', entityId: hackathonId, before: { prizes: change.before }, after: { prizes: change.after } })
+  revalidatePath(`/manage/hackathons/${hackathonId}`, 'layout')
+  revalidatePath(`/events/${h.event.slug}`, 'layout')
+  return null
+})
+
+export const setPrizePublished = action({ schema: z.object({ hackathonId: id, prizeId: id, published: z.boolean() }), permission: 'user' }, async ({ hackathonId, prizeId, published }, user) => {
+  const h = await assertManage(hackathonId, user)
+  const { before, publishedAt } = await prisma.$transaction(async (tx) => {
+    await lockAwardPublication(tx, hackathonId)
+    await convertLegacyPublication(tx, hackathonId)
+    const prize = await tx.hackathonPrize.findFirst({ where: { id: prizeId, hackathonId }, include: { awards: { where: activeAward, take: 1, select: { id: true } } } })
+    if (!prize) throw new ForbiddenError('Unknown prize')
+    if (published && !prize.awards.length) throw new ActionError('Set an eligible winner for this prize first')
+    const publishedAt = published ? prize.publishedAt ?? new Date() : null
+    await tx.hackathonPrize.update({ where: { id: prizeId }, data: { publishedAt } })
+    return { before: prize.publishedAt, publishedAt }
+  })
+  await recordAudit({ actorId: user.id, action: published ? 'hackathon.prize.publish' : 'hackathon.prize.unpublish', entityType: 'HackathonPrize', entityId: prizeId, before: { publishedAt: before }, after: { publishedAt } })
   revalidatePath(`/manage/hackathons/${hackathonId}`, 'layout')
   revalidatePath(`/events/${h.event.slug}`, 'layout')
   return null

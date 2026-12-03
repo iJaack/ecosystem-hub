@@ -5,6 +5,8 @@ import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/db'
 import type { CurrentUser } from '@/lib/session'
 import { userSearchWhere } from '@/lib/user-search'
+import { awardPublicationDate } from './award-publication'
+import { activeAward } from './award-publication-store'
 import { assignAll, entryTracks } from './judging'
 import { TEAM_ROLES } from '@/app/(app)/projects/_lib/rules'
 import { canManageHackathon, needsOrganizerTerms } from './rules'
@@ -100,7 +102,7 @@ export const getPublicHackathon = cache(async (eventId: string, userId: string |
     omit: { inviteToken: true },
     include: {
       tracks: { orderBy: { order: 'asc' } },
-      prizes: { orderBy: [{ placement: 'asc' }, { order: 'asc' }], include: { awards: { orderBy: { placement: 'asc' }, include: { submission: { include: { entries: { orderBy: { stage: { order: 'desc' } }, take: 1, include: { projectVersion: { select: { name: true, shortDescription: true } } } } } } } } } },
+      prizes: { orderBy: [{ placement: 'asc' }, { order: 'asc' }], include: { awards: { where: { ...activeAward, prize: { OR: [{ publishedAt: { not: null } }, { hackathon: { resultsPublishedAt: { not: null } } }] } }, orderBy: { placement: 'asc' }, include: { submission: { include: { entries: { orderBy: { stage: { order: 'desc' } }, take: 1, include: { projectVersion: { select: { name: true, shortDescription: true } } } } } } } } } },
       stages: { orderBy: { order: 'asc' }, include: { criteria: { orderBy: { order: 'asc' }, select: { id: true, name: true, weight: true, description: true } } } },
       fields: { where: { stageId: null }, orderBy: { order: 'asc' } },
       _count: { select: { participants: { where: { status: 'active' } }, submissions: { where: { status: 'active' } } } },
@@ -108,7 +110,8 @@ export const getPublicHackathon = cache(async (eventId: string, userId: string |
   }), userId ? prisma.participant.findFirst({ where: { userId, hackathon: { eventId } }, select: { status: true } }) : null])
   if (!h || h.status !== 'published') return null
   // registration: null | active | pending | rejected | withdrawn
-  return { ...h, joined: participant?.status === 'active', registration: participant?.status ?? null }
+  const prizes = h.prizes.map((prize) => ({ ...prize, publishedAt: awardPublicationDate(prize, h.resultsPublishedAt, prize.awards.length > 0) }))
+  return { ...h, prizes, hasPublishedResults: prizes.some((p) => p.publishedAt), joined: participant?.status === 'active', registration: participant?.status ?? null }
 })
 
 export type PublicHackathon = NonNullable<Awaited<ReturnType<typeof getPublicHackathon>>>

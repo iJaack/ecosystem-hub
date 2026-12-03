@@ -9,6 +9,7 @@ import { logger } from '@/lib/logger'
 import { getPortalProfile } from '@/lib/member-portal'
 import type { CurrentUser } from '@/lib/session'
 import { canManageEvents } from './access'
+import { AWARDS_PENDING_MESSAGE, eventHasPendingAwards } from './hackathons/award-publication-store'
 import { LumaError, parseLumaRef } from './luma'
 import { BLOCKS_PUBLISH_MESSAGE, blocksPublish, listPortalEvents, PortalEventError, type PortalEvent } from './portal'
 import { refreshEventFromSource, upsertEvent } from './sync'
@@ -68,7 +69,14 @@ export const setEventStatus = action(
     const before = await prisma.event.findUnique({ where: { id }, select: { status: true, slug: true, source: true, lumaVisibility: true } })
     if (!before) throw new ActionError('Event not found')
     if (status === 'published' && blocksPublish(before)) throw new ActionError(BLOCKS_PUBLISH_MESSAGE)
-    await prisma.event.update({ where: { id }, data: { status } })
+    if (status === 'archived') {
+      await prisma.$transaction(async (tx) => {
+        if (await eventHasPendingAwards(tx, id)) throw new ActionError(AWARDS_PENDING_MESSAGE)
+        await tx.event.update({ where: { id }, data: { status } })
+      })
+    } else {
+      await prisma.event.update({ where: { id }, data: { status } })
+    }
     await recordAudit({ actorId: user.id, action: 'event.status.set', entityType: 'Event', entityId: id, before: { status: before.status }, after: { status } })
     revalidatePath('/admin/events', 'layout')
     revalidatePath('/events', 'layout')
