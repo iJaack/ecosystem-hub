@@ -33,7 +33,7 @@ function nextStep(event: Event, h: PublicHackathon, signedIn: boolean, mine: Min
       return { href: `/events/${event.slug}/submit`, label: done && h.allowMultipleSubmissions ? 'Submit or update a project' : done ? (single ? 'Update your submission' : `Update your ${open.name} submission`) : single ? 'Submit your project' : `Submit to ${open.name}` }
     }
     if (h.stages.some((s) => stageState(s, now) === 'upcoming')) return { label: 'You’re in. Submissions open with the next stage.' }
-    return { label: h.resultsPublishedAt ? 'The hackathon is over - see the winners below.' : 'Submissions are closed. Results are coming.' }
+    return { label: h.hasPublishedResults ? 'The hackathon is over - see the winners below.' : 'Submissions are closed. Results are coming.' }
   }
   if (h.registration === 'pending') return { label: 'Registration received - the organisers will review it. We’ll email you once you’re in.' }
   if (h.registration === 'rejected') return { label: 'Your registration wasn’t accepted.' }
@@ -45,7 +45,7 @@ function nextStep(event: Event, h: PublicHackathon, signedIn: boolean, mine: Min
 export function HackathonView({ event, h, signedIn, mine, share, manage }: { event: Event; h: PublicHackathon; signedIn: boolean; mine: Mine; share: ReactNode; manage?: ReactNode }) {
   const now = new Date()
   const step = nextStep(event, h, signedIn, mine, now)
-  const results = h.resultsPublishedAt ? h.prizes.flatMap((p) => p.awards.filter((a) => a.submission.status === 'active' && a.submission.entries[0]).map((a) => ({ p, a }))) : []
+  const results = h.prizes.flatMap((p) => p.awards.map((a) => ({ p, a })))
   // ponytail: a place without an amount is just a ranking slot for awards - not advertised as a prize
   const listed = h.prizes.filter((p) => p.amount)
   const overall = listed.filter((p) => !p.trackId)
@@ -92,7 +92,7 @@ export function HackathonView({ event, h, signedIn, mine, share, manage }: { eve
             <div className="mt-8 flex flex-wrap items-center gap-x-6 gap-y-3">
               {step.href ? <Button asChild size="lg"><Link href={step.href}>{step.label}</Link></Button> : <p className="text-fg-body">{step.label}</p>}
               {share}
-              {h.joined && !mine.length && !h.resultsPublishedAt && <LeaveHackathonButton hackathonId={h.id} />}
+              {h.joined && !mine.length && !h.hasPublishedResults && <LeaveHackathonButton hackathonId={h.id} />}
               {event.lumaUrl && (
                 <a href={event.lumaUrl} target="_blank" rel="noreferrer" className="group inline-flex min-h-11 items-center gap-1.5 text-sm text-fg-muted hover:text-fg-heading">
                   Event page on Luma <ArrowUpRight className="arrow-nudge size-3.5" aria-hidden />
@@ -146,13 +146,20 @@ export function HackathonView({ event, h, signedIn, mine, share, manage }: { eve
 
         {results.length > 0 && (
           <section id="results">
-            <SectionHeading title={<>Winners<Dot /></>}>Picked by the judges across {h.stages.length} {h.stages.length === 1 ? 'round' : 'rounds'}.</SectionHeading>
+            <SectionHeading title={<>Winners<Dot /></>}>Winners are announced as each prize is published.</SectionHeading>
             <ul className="grid border-t border-line sm:grid-cols-2 lg:grid-cols-3">
+              {h.prizes.filter((p) => !p.publishedAt).map((p) => (
+                <li key={p.id} className="border-b border-line px-6 py-8">
+                  <p className="meta">{p.title}{p.trackId ? ` - ${h.tracks.find((t) => t.id === p.trackId)?.name}` : ''}</p>
+                  <p className="mt-3 text-fg-muted">Winner to be announced</p>
+                </li>
+              ))}
               {results.map(({ p, a }, i) => (
                 <li key={a.id} className={cn('wash border-b border-line px-6 py-8 sm:px-8', i % 2 === 1 && 'sm:border-l', i % 2 === 1 && i % 3 === 0 && 'lg:border-l-0', i % 3 !== 0 && 'lg:border-l')}>
                   <p className="meta text-brand">{p.title}{p.placementTo ? ` - ${placeTitle(a.placement)}` : ''}{p.trackId ? ` - ${h.tracks.find((t) => t.id === p.trackId)?.name}` : ''}</p>
                   <p className="mt-3 font-heading text-3xl tracking-[-0.02em] text-fg-heading">{a.submission.entries[0]!.projectVersion.name}</p>
                   <p className="mt-2 text-fg-muted">{a.submission.entries[0]!.projectVersion.shortDescription}</p>
+                  {p.publishedAt && <p className="mt-2 text-sm text-fg-muted">Published: {formatEventRange(p.publishedAt, null, h.timezone)}</p>}
                   {p.amount && <p className="meta mt-5">{p.amount}</p>}
                 </li>
               ))}

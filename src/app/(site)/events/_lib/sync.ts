@@ -2,6 +2,7 @@
 import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/db'
 import { shortId, slugify, withSuffix } from '@/lib/slug'
+import { AWARDS_PENDING_MESSAGE, eventHasPendingAwards } from './hackathons/award-publication-store'
 import { fetchLumaEvent, type LumaEventData } from './luma'
 import { BLOCKS_PUBLISH_MESSAGE, blocksPublish, fetchPortalEvent, PortalEventError, PortalEventGoneError } from './portal'
 
@@ -68,10 +69,17 @@ export async function refreshEventFromSource(id: string): Promise<{ ok: boolean;
     await prisma.event.update({ where: { id }, data: { ...lumaFields(data), lastSyncedAt: new Date(), ...blocked } })
     return blocked.syncError ? { ok: false, error: blocked.syncError } : { ok: true }
   } catch (err) {
-    // Deleted in the portal → archive (hidden, out of the daily refresh). Reversible by an admin.
+    // Archive a deleted portal event only after the hub's awards are no longer pending.
     if (err instanceof PortalEventGoneError) {
-      await prisma.event.update({ where: { id }, data: { status: 'archived', syncError: 'Archived: deleted in the member portal' } })
-      return { ok: true, archived: true }
+      return prisma.$transaction(async (tx) => {
+        if (await eventHasPendingAwards(tx, id)) {
+          const error = `Deleted in the member portal. ${AWARDS_PENDING_MESSAGE}`
+          await tx.event.update({ where: { id }, data: { syncError: error } })
+          return { ok: false, error }
+        }
+        await tx.event.update({ where: { id }, data: { status: 'archived', syncError: 'Archived: deleted in the member portal' } })
+        return { ok: true, archived: true }
+      })
     }
     const error = err instanceof Error ? err.message : String(err)
     await prisma.event.update({ where: { id }, data: { syncError: error } })

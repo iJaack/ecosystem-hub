@@ -1,6 +1,6 @@
 'use client'
 
-import { setAward, setResultsPublished } from '@/app/(site)/events/_lib/hackathons/judging-actions'
+import { setAward, setPrizePublished, setResultsPublished } from '@/app/(site)/events/_lib/hackathons/judging-actions'
 import { NativeSelect } from '@/components/ui/native-select'
 import { Button } from '@/components/ui/button'
 import { useActionToast } from '@/hooks/use-action-toast'
@@ -13,7 +13,7 @@ export function AwardSelect({ hackathonId, prizeId, placement, label, value, opt
       aria-label={label ? `Winner, ${label}` : 'Winner'}
       disabled={pending}
       value={value ?? ''}
-      onChange={(e) => run(() => setAward({ hackathonId, prizeId, placement, submissionId: e.target.value }), e.target.value ? 'Winner set' : 'Winner cleared')}
+      onChange={(e) => run(() => setAward({ hackathonId, prizeId, placement, submissionId: e.target.value }), e.target.value ? 'Winner set. Publish this prize to announce the change.' : 'Winner cleared')}
       className="min-w-0 flex-1"
     >
       <option value="">No winner yet</option>
@@ -29,11 +29,20 @@ export function AwardSelect({ hackathonId, prizeId, placement, label, value, opt
   )
 }
 
-export function PublishResultsButton({ hackathonId, published }: { hackathonId: string; published: boolean }) {
+export function PublishResultsButton({ hackathonId, published, disabled }: { hackathonId: string; published: boolean; disabled: boolean }) {
   const { pending, run } = useActionToast()
   return (
-    <Button variant={published ? 'outline' : 'default'} disabled={pending} onClick={() => run(() => setResultsPublished({ hackathonId, published: !published }), published ? 'Results hidden' : 'Results are public')}>
-      {published ? 'Hide results' : 'Publish results'}
+    <Button variant={published ? 'default' : 'outline'} disabled={pending || disabled} onClick={() => run(() => setResultsPublished({ hackathonId, published }), published ? 'Awarded prizes published' : 'Results hidden')}>
+      {published ? 'Publish all awarded prizes' : 'Hide all results'}
+    </Button>
+  )
+}
+
+export function PublishPrizeButton({ hackathonId, prizeId, published, hasWinner }: { hackathonId: string; prizeId: string; published: boolean; hasWinner: boolean }) {
+  const { pending, run } = useActionToast()
+  return (
+    <Button variant="outline" disabled={pending || (!published && !hasWinner)} onClick={() => run(() => setPrizePublished({ hackathonId, prizeId, published: !published }), published ? 'Prize hidden' : 'Prize winner published')}>
+      {published ? 'Hide this prize' : 'Publish this prize'}
     </Button>
   )
 }
