@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { deletePrize, deleteTrack, savePrize, saveTrack, setPrizePool } from '@/app/(site)/events/_lib/hackathons/setup-actions'
+import { deletePrize, deleteTrack, savePrize, saveTrack, setPrizePool, setTrackSelectionRequired } from '@/app/(site)/events/_lib/hackathons/setup-actions'
 import { placeTitle } from '@/app/(site)/events/_lib/hackathons/rules'
 import { ConfirmButton } from '@/components/confirm-button'
 import { Field } from '@/components/field'
@@ -10,12 +10,30 @@ import { MarkdownField } from '@/components/markdown-field'
 import { ImageUploadField } from '@/components/image-upload-field'
 import { NativeSelect } from '@/components/ui/native-select'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { useActionToast } from '@/hooks/use-action-toast'
 
 type Track = { id: string; name: string; descriptionMd: string | null; sponsor: string | null; sponsorLogoUrl: string | null }
 type Prize = { id: string; trackId: string | null; placement: number; placementTo: number | null; title: string; amount: string | null; description: string | null }
+
+export function TrackRequirementForm({ hackathonId, required }: { hackathonId: string; required: boolean }) {
+  const [checked, setChecked] = useState(required)
+  const { pending, run } = useActionToast()
+  return (
+    <form className="mb-4 border-b border-line pb-4" onSubmit={(e) => { e.preventDefault(); run(() => setTrackSelectionRequired({ hackathonId, requireTrackSelection: checked }), 'Track settings saved') }}>
+      <div className="flex items-center justify-between gap-3">
+        <label className="flex min-h-11 items-center gap-2 text-sm">
+          <Checkbox checked={checked} onCheckedChange={(value) => setChecked(value === true)} />
+          Require at least one track
+        </label>
+        <Button type="submit" variant="outline" disabled={pending || checked === required}>Save</Button>
+      </div>
+      <p className="text-xs text-fg-muted">Applies only when the hackathon has tracks. Teams without a track can still compete for overall prizes when this is off.</p>
+    </form>
+  )
+}
 
 export function TrackDialog({ hackathonId, track, trigger }: { hackathonId: string; track?: Track; trigger: React.ReactNode }) {
   const empty = { name: track?.name ?? '', descriptionMd: track?.descriptionMd ?? '', sponsor: track?.sponsor ?? '', sponsorLogoUrl: track?.sponsorLogoUrl ?? null }

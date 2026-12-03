@@ -4,7 +4,7 @@ import { getManagedHackathon } from '@/app/(site)/events/_lib/hackathons/queries
 import { SectionCard } from '@/components/section-card'
 import { Button } from '@/components/ui/button'
 import { requireUser } from '@/lib/guards'
-import { DeletePrize, DeleteTrack, PrizeDialog, PrizePoolForm, TrackDialog } from '../_components/track-prize-editors'
+import { DeletePrize, DeleteTrack, PrizeDialog, PrizePoolForm, TrackDialog, TrackRequirementForm } from '../_components/track-prize-editors'
 
 export const metadata = { title: 'Tracks & prizes' }
 
@@ -15,7 +15,8 @@ export default async function TracksPage({ params }: { params: Promise<{ id: str
   const groups = [{ id: null as string | null, name: 'Overall' }, ...h.tracks.map((t) => ({ id: t.id as string | null, name: t.name }))]
   return (
     <div className="grid gap-8 lg:grid-cols-2">
-      <SectionCard title="Tracks" description="Optional. Teams pick one or more when they submit." actions={<TrackDialog hackathonId={h.id} trigger={<Button size="sm" variant="outline"><Plus aria-hidden /> Track</Button>} />}>
+      <SectionCard title="Tracks" description="Create themes teams can enter when they submit." actions={<TrackDialog hackathonId={h.id} trigger={<Button size="sm" variant="outline"><Plus aria-hidden /> Track</Button>} />}>
+        <TrackRequirementForm key={String(h.requireTrackSelection)} hackathonId={h.id} required={h.requireTrackSelection} />
         {h.tracks.length === 0 ? (
           <p className="text-sm text-fg-muted">No tracks - everyone competes in one pool.</p>
         ) : (

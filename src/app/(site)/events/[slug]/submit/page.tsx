@@ -10,7 +10,7 @@ import { prisma } from '@/lib/db'
 import { requireUser } from '@/lib/guards'
 import { getMySubmissions, getPublicHackathon, getTeamRegistrations } from '../../_lib/hackathons/queries'
 import { advancedStageIds, pickOpenStage } from '../../_lib/hackathons/rules'
-import { teamIssues } from '../../_lib/hackathons/submissions'
+import { canChooseTracks, teamIssues } from '../../_lib/hackathons/submissions'
 import { getPublicEvent } from '../../_lib/queries'
 import { SubmitForm } from './submit-form'
 
@@ -58,7 +58,6 @@ export default async function SubmitPage({ params, searchParams }: { params: Pro
   ])
   // Told up front, with names - not as an error after the whole form is filled in.
   const issues = team ? teamIssues({ ...team, teamSizeMin: h.teamSizeMin, teamSizeMax: h.teamSizeMax }) : { blockers: [], warnings: [] }
-  // Tracks are picked with a team's first submission - usually stage 1, or a later stage open to all.
   return (
     <div className="container-page max-w-3xl py-14">
       <p><Link href={`/events/${slug}`} className="text-fg-muted underline-offset-4 hover:text-fg-heading hover:underline">{event.name}</Link></p>
@@ -77,7 +76,8 @@ export default async function SubmitPage({ params, searchParams }: { params: Pro
           tracks={h.tracks}
           blockers={issues.blockers}
           warnings={issues.warnings}
-          chooseTracks={idx === 0 || !mine || !mine.trackIds.length}
+          chooseTracks={canChooseTracks(idx === 0, mine?.trackIds)}
+          requireTrackSelection={h.requireTrackSelection}
           initialTrackIds={mine?.trackIds ?? []}
           fields={fields}
           initialAnswers={(entry?.answers as Record<string, unknown>) ?? {}}

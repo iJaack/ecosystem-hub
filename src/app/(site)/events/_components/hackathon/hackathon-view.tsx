@@ -188,7 +188,7 @@ export function HackathonView({ event, h, signedIn, mine, share, manage }: { eve
 
         {h.tracks.length > 0 && (
           <section id="tracks">
-            <SectionHeading title={<>Tracks<Dot /></>}>Enter one or more. Each track is judged on its own and can carry its own prizes.</SectionHeading>
+            <SectionHeading title={<>Tracks<Dot /></>}>{h.requireTrackSelection ? 'Enter one or more.' : 'Entering a track is optional.'} Each track is judged on its own and can carry its own prizes.</SectionHeading>
             <ul className="grid border-t border-line md:grid-cols-2">
               {h.tracks.map((t, i) => {
                 const prizes = listed.filter((p) => p.trackId === t.id)

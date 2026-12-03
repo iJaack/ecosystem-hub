@@ -1,5 +1,17 @@
 import { stageState, type Check } from './rules'
 
+export const MAX_SUBMISSION_TRACKS = 20
+
+/** Teams can set tracks in the first stage, on their first submission, or while they have none. */
+export const canChooseTracks = (isFirstStage: boolean, existingTracks: readonly string[] | undefined) => isFirstStage || !existingTracks?.length
+
+export function checkTrackSelection(selected: readonly string[], available: readonly string[], required: boolean): Check {
+  if (required && available.length && !selected.length) return { ok: false, reason: 'Pick at least one track' }
+  if (selected.length > MAX_SUBMISSION_TRACKS) return { ok: false, reason: `Pick at most ${MAX_SUBMISSION_TRACKS} tracks` }
+  if (selected.some((id) => !available.includes(id))) return { ok: false, reason: 'Unknown track' }
+  return { ok: true }
+}
+
 // Pure: may this team submit (or update its entry) to this stage right now?
 
 type SubmitCtx = {

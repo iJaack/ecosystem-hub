@@ -116,6 +116,18 @@ export const updateOverview = action(
 
 // ── tracks & prizes ────────────────────────────────────────────────────────
 
+export const setTrackSelectionRequired = action(
+  { schema: z.object({ hackathonId: id, requireTrackSelection: z.boolean() }), permission: 'user' },
+  async ({ hackathonId, requireTrackSelection }, user) => {
+    const h = await assertManage(hackathonId, user)
+    if (h.requireTrackSelection === requireTrackSelection) return null
+    await prisma.hackathon.update({ where: { id: hackathonId }, data: { requireTrackSelection } })
+    await recordAudit({ actorId: user.id, action: 'hackathon.track.requirement.update', entityType: 'Hackathon', entityId: hackathonId, before: { requireTrackSelection: h.requireTrackSelection }, after: { requireTrackSelection } })
+    revalidate(h)
+    return null
+  },
+)
+
 export const saveTrack = action(
   { schema: z.object({ hackathonId: id, trackId: id.optional(), name: z.string().trim().min(1, 'Name the track').max(60), descriptionMd: optText(5000, 'Description'), sponsor: optText(80), sponsorLogoUrl: z.string().url().nullable().optional().transform((v) => v ?? null) }), permission: 'user' },
   async ({ hackathonId, trackId, ...data }, user) => {

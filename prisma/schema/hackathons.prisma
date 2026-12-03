@@ -17,6 +17,8 @@ model Hackathon {
   maxParticipants      Int?
   /// false = each person may be on only one active submission in this hackathon
   allowMultipleSubmissions Boolean @default(true)
+  /// When tracks exist, teams must pick at least one unless this is false.
+  requireTrackSelection Boolean   @default(true)
   /// true = registrations wait for an organiser's approval (status pending)
   requireApproval      Boolean   @default(false)
   /// Secret for the auto-approve registration link (/events/<slug>/join?invite=…); null = no link

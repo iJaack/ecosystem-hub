@@ -1,6 +1,28 @@
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
-import { canSubmitToStage, teamIssues, unregisteredMembers } from '@/app/(site)/events/_lib/hackathons/submissions'
+import { canChooseTracks, canSubmitToStage, checkTrackSelection, MAX_SUBMISSION_TRACKS, teamIssues, unregisteredMembers } from '@/app/(site)/events/_lib/hackathons/submissions'
+
+test('only required hackathons with tracks reject an empty selection', () => {
+  assert.deepEqual(checkTrackSelection([], ['track-a'], true), { ok: false, reason: 'Pick at least one track' })
+  assert.deepEqual(checkTrackSelection([], ['track-a'], false), { ok: true })
+  assert.deepEqual(checkTrackSelection([], [], true), { ok: true })
+})
+
+test('optional tracks still enforce hackathon ownership and the same selection cap', () => {
+  assert.deepEqual(checkTrackSelection(['track-a'], ['track-a'], false), { ok: true })
+  assert.deepEqual(checkTrackSelection(['foreign-track'], ['track-a'], false), { ok: false, reason: 'Unknown track' })
+  assert.deepEqual(checkTrackSelection(['deleted-track'], [], true), { ok: false, reason: 'Unknown track' })
+  const tracks = Array.from({ length: MAX_SUBMISSION_TRACKS + 1 }, (_, i) => `track-${i}`)
+  assert.deepEqual(checkTrackSelection(tracks.slice(1), tracks, false), { ok: true })
+  assert.deepEqual(checkTrackSelection(tracks, tracks, false), { ok: false, reason: `Pick at most ${MAX_SUBMISSION_TRACKS} tracks` })
+})
+
+test('teams with saved tracks cannot change them in later stages, while trackless teams can pick', () => {
+  assert.equal(canChooseTracks(true, ['track-a']), true)
+  assert.equal(canChooseTracks(false, undefined), true)
+  assert.equal(canChooseTracks(false, []), true)
+  assert.equal(canChooseTracks(false, ['track-a']), false)
+})
 
 const now = new Date('2026-11-05T00:00Z')
 const stage = { id: 's2', order: 1, opensAt: new Date('2026-11-01T00:00Z'), closesAt: new Date('2026-11-10T00:00Z'), judgingClosedAt: null, advancedOnly: true }
