@@ -34,7 +34,7 @@ export default async function StagesPage({ params }: { params: Promise<{ id: str
           <SectionCard
             key={s.id}
             title={`${i + 1}. ${s.name}`}
-            description={`${formatEventRange(s.opensAt, s.closesAt, tz)} - ${s.reviewMode === 'all' ? 'every judge reviews every submission' : `${s.judgesPerSubmission} random judge${s.judgesPerSubmission === 1 ? '' : 's'} per submission`} - scored 0–${s.scaleMax}${i > 0 ? (s.advancedOnly ? ' - advanced teams only' : ' - open to all teams') : ''}`}
+            description={`${formatEventRange(s.opensAt, s.closesAt, tz)} - ${s.reviewMode === 'all' ? 'every judge reviews every submission' : `${s.judgesPerSubmission} random judge${s.judgesPerSubmission === 1 ? '' : 's'} per submission`} - scored ${s.scaleMin}–${s.scaleMax}${i > 0 ? (s.advancedOnly ? ' - advanced teams only' : ' - open to all teams') : ''}`}
             actions={
               <>
                 <StageStateBadge state={state} />

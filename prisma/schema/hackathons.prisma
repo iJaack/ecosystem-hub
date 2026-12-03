@@ -181,6 +181,7 @@ model HackathonStage {
   sameTrackOnly       Boolean      @default(true)
   /// Only teams advanced from the previous stage may submit (ignored for the first stage)
   advancedOnly        Boolean      @default(true)
+  scaleMin            Int          @default(0)
   scaleMax            Int          @default(10)
   /// Show this stage's judging criteria on the public page
   showCriteria        Boolean      @default(true)

@@ -11,13 +11,14 @@ import { SegmentedControl } from '@/components/segmented-control'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
+import { NativeSelect } from '@/components/ui/native-select'
 import { Textarea } from '@/components/ui/textarea'
 import { useActionToast } from '@/hooks/use-action-toast'
 import { DateTimeInput, toUtcIso } from '@/components/date-time-input'
 import { utcToZoned } from '@/lib/timezones'
 
 type Stage = {
-  id: string; name: string; descriptionMd: string | null; opensAt: Date; closesAt: Date; judgingClosedAt: Date | null; reviewMode: string; judgesPerSubmission: number | null; scaleMax: number; showCriteria: boolean; advancedOnly: boolean; sameTrackOnly: boolean
+  id: string; name: string; descriptionMd: string | null; opensAt: Date; closesAt: Date; judgingClosedAt: Date | null; reviewMode: string; judgesPerSubmission: number | null; scaleMin: number; scaleMax: number; showCriteria: boolean; advancedOnly: boolean; sameTrackOnly: boolean
   /** Entries and submitted reviews - what a window change affects. */
   entries: number; reviews: number
 }
@@ -43,7 +44,7 @@ export function StageDialog({ hackathonId, stage, trigger, timeZone, defaults, f
   const empty = {
     name: stage?.name ?? '', descriptionMd: stage?.descriptionMd ?? '', opensAt: utcToZoned(stage?.opensAt ?? defaults?.opensAt, timeZone), closesAt: utcToZoned(stage?.closesAt ?? defaults?.closesAt, timeZone),
     reviewMode: (stage?.reviewMode ?? 'all') as 'all' | 'random', judgesPerSubmission: stage?.judgesPerSubmission ? String(stage.judgesPerSubmission) : '2',
-    scaleMax: String(stage?.scaleMax ?? 10), showCriteria: stage?.showCriteria ?? true, advancedOnly: stage?.advancedOnly ?? true, sameTrackOnly: stage?.sameTrackOnly ?? true,
+    scaleMin: stage?.scaleMin ?? 0, scaleMax: String(stage?.scaleMax ?? 10), showCriteria: stage?.showCriteria ?? true, advancedOnly: stage?.advancedOnly ?? true, sameTrackOnly: stage?.sameTrackOnly ?? true,
   }
   const [v, setV] = useState(empty)
   const { pending, run } = useActionToast()
@@ -70,7 +71,17 @@ export function StageDialog({ hackathonId, stage, trigger, timeZone, defaults, f
         <Field id="st-mode" label="Who reviews" hint={v.reviewMode === 'all' ? 'Every eligible judge reviews every submission - they see them automatically once submissions close.' : 'Random judges per submission - you draw them on the Judging tab.'}>
           <SegmentedControl label="Who reviews" value={v.reviewMode} onChange={(m) => setV({ ...v, reviewMode: m })} options={[{ value: 'all', label: 'All judges' }, { value: 'random', label: 'Random judges' }]} />
         </Field>
-        <Field id="st-scale" label="Score scale" hint="Each criterion is scored 0 to this."><Input id="st-scale" type="number" min={1} max={100} value={v.scaleMax} onChange={(e) => setV({ ...v, scaleMax: e.target.value })} className="h-11" /></Field>
+      </div>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field id="st-scale-min" label="Score minimum" hint={stage?.reviews ? 'Locked because judges have submitted reviews.' : 'Choose whether the scale starts at 0 or 1.'}>
+          <NativeSelect id="st-scale-min" disabled={!!stage?.reviews} value={v.scaleMin} onChange={(e) => setV({ ...v, scaleMin: Number(e.target.value) })}>
+            <option value={0}>0</option>
+            <option value={1}>1</option>
+          </NativeSelect>
+        </Field>
+        <Field id="st-scale" label="Score maximum" hint="Totals are normalized to 0-100.">
+          <Input id="st-scale" disabled={!!stage?.reviews} type="number" min={v.scaleMin + 1} max={100} value={v.scaleMax} onChange={(e) => setV({ ...v, scaleMax: e.target.value })} className="h-11" required />
+        </Field>
       </div>
       {v.reviewMode === 'random' && (
         <div className="rounded-lg border border-line p-4">

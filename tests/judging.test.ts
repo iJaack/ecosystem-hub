@@ -1,6 +1,6 @@
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
-import { assignAll, assignRandom, criterionMeans, isConflicted, rankEntries, weightedTotal } from '@/app/(site)/events/_lib/hackathons/judging'
+import { assignAll, assignRandom, criterionMeans, isConflicted, isValidScoreScale, rankEntries, weightedTotal } from '@/app/(site)/events/_lib/hackathons/judging'
 
 const criteria = [{ id: 'tech', weight: 2 }, { id: 'ux', weight: 1 }, { id: 'impact', weight: 1 }]
 
@@ -155,4 +155,24 @@ test('ineligibleAssignments: open assignments a judge may no longer review after
   ]
   assert.deepEqual(ineligibleAssignments({ id: 'j', userId: null, trackIds: ['a'] }, open), ['x-in-b'])
   assert.deepEqual(ineligibleAssignments({ id: 'j', userId: null, trackIds: [] }, open), [])
+})
+
+test('1..5 weighted scores normalize endpoints and midpoint to 0..100', () => {
+  assert.equal(weightedTotal({ tech: 1, ux: 1, impact: 1 }, criteria, 5, 1), 0)
+  assert.equal(weightedTotal({ tech: 3, ux: 3, impact: 3 }, criteria, 5, 1), 50)
+  assert.equal(weightedTotal({ tech: 5, ux: 5, impact: 5 }, criteria, 5, 1), 100)
+  assert.equal(weightedTotal({ tech: 5, ux: 1, impact: 3 }, criteria, 5, 1), 62.5)
+  assert.equal(weightedTotal({ tech: 0, ux: 3, impact: 3 }, criteria, 5, 1), null)
+  assert.equal(weightedTotal({ tech: 6, ux: 3, impact: 3 }, criteria, 5, 1), null)
+  assert.equal(weightedTotal({ tech: 3 }, criteria, 5, 1), null)
+  const totals = [1, 3, 5].map((v) => weightedTotal({ tech: v, ux: v, impact: v }, criteria, 5, 1)!)
+  assert.deepEqual(rankEntries(totals.map((v, i) => ({ entryId: String(i), submittedAt: new Date(0), totals: [v] }))).map((r) => [r.entryId, r.mean]), [['2', 100], ['1', 50], ['0', 0]])
+})
+
+test('only a zero or one minimum below the maximum forms a valid scale', () => {
+  for (const scale of [{ scaleMin: 0, scaleMax: 1 }, { scaleMin: 1, scaleMax: 5 }, { scaleMin: 0, scaleMax: 100 }]) assert.ok(isValidScoreScale(scale))
+  for (const scale of [{ scaleMin: 1, scaleMax: 1 }, { scaleMin: 2, scaleMax: 5 }, { scaleMin: -1, scaleMax: 5 }, { scaleMin: 0, scaleMax: 101 }, { scaleMin: 0, scaleMax: 2.5 }]) {
+    assert.equal(isValidScoreScale(scale), false)
+    assert.equal(weightedTotal({ tech: 1, ux: 1, impact: 1 }, criteria, scale.scaleMax, scale.scaleMin), null)
+  }
 })

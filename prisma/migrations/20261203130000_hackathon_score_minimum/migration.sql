@@ -1,0 +1,1 @@
+ALTER TABLE "hackathon_stages" ADD COLUMN "scaleMin" INTEGER NOT NULL DEFAULT 0;

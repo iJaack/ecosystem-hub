@@ -15,6 +15,7 @@ import { assignRandom, entryTracks, isConflicted, judgeEligibility, weightedTota
 import { activeAward, convertLegacyPublication, lockAwardPublication } from './award-publication-store'
 import { assertManage } from './manage'
 import { judgingOpen, prizePlaces } from './rules'
+import { lockStageScores } from './score-scale-store'
 
 const id = z.string().min(1)
 const siteUrl = () => process.env.NEXT_PUBLIC_SITE_URL || 'https://hub.team1.network'
@@ -307,26 +308,31 @@ export const saveReview = action(
       where: { id: assignmentId },
       include: {
         judge: true,
-        entry: { include: { stage: { include: { criteria: true } }, submission: { include: { project: { include: { members: { select: { userId: true } } } } } } } },
+        entry: { include: { stage: { select: { id: true, hackathonId: true } }, submission: { include: { project: { include: { members: { select: { userId: true } } } } } } } },
       },
     })
     if (!a || a.entry.submission.status !== 'active') throw new ActionError('Assignment not found')
     if (a.judge.userId !== user.id) throw new ForbiddenError('Assignment not found')
     if (!a.judge.termsAcceptedAt) throw new ActionError('Accept the judge terms first')
-    const stage = a.entry.stage
-    if (stage.judgingClosedAt) throw new ActionError('Judging is closed - reviews can no longer change')
-    if (new Date() < stage.closesAt) throw new ActionError('Submissions are still open - reviewing starts when the stage closes')
     if (isConflicted(user.id, (a.entry.teamSnapshot as { userId: string }[]).map((m) => m.userId), a.entry.submission.project.members.map((m) => m.userId))) {
       throw new ActionError('You are on this team and can’t review it')
     }
-    const clean = Object.fromEntries(stage.criteria.filter((c) => c.id in scores).map((c) => [c.id, scores[c.id]!]))
-    if (Object.values(clean).some((v) => v > stage.scaleMax)) throw new ActionError(`Scores go from 0 to ${stage.scaleMax}`)
-    const total = conflictDeclared ? null : weightedTotal(clean, stage.criteria, stage.scaleMax)
-    if (submit && !conflictDeclared && total == null) throw new ActionError('Score every criterion before submitting')
-    const existing = await prisma.review.findUnique({ where: { assignmentId }, select: { submittedAt: true } })
-    if (existing?.submittedAt && !submit && !conflictDeclared) throw new ActionError('This review is submitted - update it instead of saving a draft')
-    const data = { scores: clean, total, comment, conflictDeclared, submittedAt: submit || conflictDeclared ? new Date() : null }
-    await prisma.review.upsert({ where: { assignmentId }, create: { assignmentId, ...data }, update: data })
+    const total = await prisma.$transaction(async (tx) => {
+      const { id: stageId, hackathonId } = a.entry.stage
+      await lockStageScores(tx, stageId, hackathonId)
+      const stage = await tx.hackathonStage.findUniqueOrThrow({ where: { id: stageId }, include: { criteria: true } })
+      if (stage.judgingClosedAt) throw new ActionError('Judging is closed - reviews can no longer change')
+      if (new Date() < stage.closesAt) throw new ActionError('Submissions are still open - reviewing starts when the stage closes')
+      const clean = Object.fromEntries(stage.criteria.filter((c) => c.id in scores).map((c) => [c.id, scores[c.id]!]))
+      if (Object.values(clean).some((v) => v < stage.scaleMin || v > stage.scaleMax)) throw new ActionError(`Scores go from ${stage.scaleMin} to ${stage.scaleMax}`)
+      const total = conflictDeclared ? null : weightedTotal(clean, stage.criteria, stage.scaleMax, stage.scaleMin)
+      if (submit && !conflictDeclared && total == null) throw new ActionError('Score every criterion before submitting')
+      const existing = await tx.review.findUnique({ where: { assignmentId }, select: { submittedAt: true } })
+      if (existing?.submittedAt && !submit && !conflictDeclared) throw new ActionError('This review is submitted - update it instead of saving a draft')
+      const data = { scores: clean, total, comment, conflictDeclared, submittedAt: submit || conflictDeclared ? new Date() : null }
+      await tx.review.upsert({ where: { assignmentId }, create: { assignmentId, ...data }, update: data })
+      return total
+    })
     await recordAudit({ actorId: user.id, action: conflictDeclared ? 'hackathon.review.conflict' : submit ? 'hackathon.review.submit' : 'hackathon.review.draft', entityType: 'JudgeAssignment', entityId: assignmentId, after: { total } })
     revalidatePath('/judge', 'layout')
     return null

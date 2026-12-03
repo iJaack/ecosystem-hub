@@ -60,6 +60,7 @@ export default async function ReviewPage({ params, searchParams }: { params: Pro
           <ReviewForm
             assignmentId={a.id}
             criteria={stage.criteria}
+            scaleMin={stage.scaleMin}
             scaleMax={stage.scaleMax}
             initialScores={(a.review?.scores as Record<string, number>) ?? {}}
             initialComment={a.review?.comment ?? ''}

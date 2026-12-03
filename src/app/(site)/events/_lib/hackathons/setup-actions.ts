@@ -16,8 +16,9 @@ import { isOwnUpload } from '@/lib/storage'
 import { isTimeZone } from '@/lib/timezones'
 import { isReachable } from '../status'
 import { verifiedUserIdByEmail } from './bind'
-import { ineligibleAssignments, judgesWithoutTrack } from './judging'
+import { ineligibleAssignments, isValidScoreScale, judgesWithoutTrack } from './judging'
 import { assertManage } from './manage'
+import { lockStageScores } from './score-scale-store'
 import { FIELD_TYPES, publishChecklist, reopensJudging, validateStages } from './rules'
 
 // Organiser console actions (/manage/hackathons/[id]). Every action re-checks
@@ -228,30 +229,37 @@ const stageSchema = z
     closesAt: date,
     reviewMode: z.enum(['all', 'random']),
     judgesPerSubmission: z.union([z.coerce.number().int().min(1).max(20), z.literal(''), z.null()]).optional().transform((v) => (v === '' || v == null ? null : v)),
+    scaleMin: z.number().int().min(0).max(1).default(0),
     scaleMax: z.coerce.number().int().min(1).max(100),
     showCriteria: z.boolean(),
     advancedOnly: z.boolean(),
     sameTrackOnly: z.boolean(),
   })
+  .refine(isValidScoreScale, { message: 'Score maximum must be greater than the minimum', path: ['scaleMax'] })
   .refine((s) => s.reviewMode !== 'random' || s.judgesPerSubmission, { message: 'Set how many judges review each submission', path: ['judgesPerSubmission'] })
 
 export const saveStage = action({ schema: stageSchema, permission: 'user' }, async ({ hackathonId, stageId, ...data }, user) => {
   const h = await assertManage(hackathonId, user)
-  const stages = await prisma.hackathonStage.findMany({ where: { hackathonId }, orderBy: { order: 'asc' } })
-  const existing = stageId ? stages.find((s) => s.id === stageId) : undefined
-  if (stageId && !existing) throw new ActionError('Stage not found')
-  if (existing && (await stageHasReviews(existing.id))) {
-    // Judged scores must stay comparable: no new scale. The window may move (the dialog warns: windowChangeWarnings).
-    if (existing.scaleMax !== data.scaleMax) throw new ActionError('Judges already scored this stage - the scale can’t change now')
-  }
-  const next = existing
-    ? stages.map((s) => (s.id === stageId ? { ...s, ...data } : s))
-    : [...stages, { ...data, order: stages.length, judgingClosedAt: null }]
-  const errors = validateStages(next)
-  if (errors.length) throw new ActionError(errors[0]!)
-  if (existing) await prisma.hackathonStage.update({ where: { id: existing.id }, data: { ...data, ...(reopensJudging(existing, data, new Date()) && { judgingClosedAt: null }) } })
-  else await prisma.hackathonStage.create({ data: { hackathonId, order: stages.length, ...data } })
-  await recordAudit({ actorId: user.id, action: existing ? 'hackathon.stage.update' : 'hackathon.stage.create', entityType: 'Hackathon', entityId: hackathonId, before: existing ? { name: existing.name, opensAt: existing.opensAt, closesAt: existing.closesAt, reviewMode: existing.reviewMode, judgesPerSubmission: existing.judgesPerSubmission, advancedOnly: existing.advancedOnly, sameTrackOnly: existing.sameTrackOnly } : undefined, after: { name: data.name, opensAt: data.opensAt, closesAt: data.closesAt, reviewMode: data.reviewMode, judgesPerSubmission: data.judgesPerSubmission, advancedOnly: data.advancedOnly, sameTrackOnly: data.sameTrackOnly } })
+  const existing = await prisma.$transaction(async (tx) => {
+    if (stageId) await lockStageScores(tx, stageId, hackathonId)
+    const stages = await tx.hackathonStage.findMany({ where: { hackathonId }, orderBy: { order: 'asc' } })
+    const existing = stageId ? stages.find((s) => s.id === stageId) : undefined
+    if (stageId && !existing) throw new ActionError('Stage not found')
+    if (existing && (existing.scaleMin !== data.scaleMin || existing.scaleMax !== data.scaleMax)) {
+      if (await tx.review.count({ where: { submittedAt: { not: null }, assignment: { entry: { stageId: existing.id } } } })) {
+        throw new ActionError('Judges already scored this stage - the scale can’t change now')
+      }
+    }
+    const next = existing
+      ? stages.map((s) => (s.id === stageId ? { ...s, ...data } : s))
+      : [...stages, { ...data, order: stages.length, judgingClosedAt: null }]
+    const errors = validateStages(next)
+    if (errors.length) throw new ActionError(errors[0]!)
+    if (existing) await tx.hackathonStage.update({ where: { id: existing.id }, data: { ...data, ...(reopensJudging(existing, data, new Date()) && { judgingClosedAt: null }) } })
+    else await tx.hackathonStage.create({ data: { hackathonId, order: stages.length, ...data } })
+    return existing
+  })
+  await recordAudit({ actorId: user.id, action: existing ? 'hackathon.stage.update' : 'hackathon.stage.create', entityType: 'Hackathon', entityId: hackathonId, before: existing ? { name: existing.name, opensAt: existing.opensAt, closesAt: existing.closesAt, reviewMode: existing.reviewMode, judgesPerSubmission: existing.judgesPerSubmission, advancedOnly: existing.advancedOnly, sameTrackOnly: existing.sameTrackOnly, scaleMin: existing.scaleMin, scaleMax: existing.scaleMax } : undefined, after: { name: data.name, opensAt: data.opensAt, closesAt: data.closesAt, reviewMode: data.reviewMode, judgesPerSubmission: data.judgesPerSubmission, advancedOnly: data.advancedOnly, sameTrackOnly: data.sameTrackOnly, scaleMin: data.scaleMin, scaleMax: data.scaleMax } })
   revalidate(h)
   return null
 })
@@ -290,6 +298,7 @@ export const duplicateStage = action({ schema: z.object({ hackathonId: id, stage
       reviewMode: src.reviewMode,
       judgesPerSubmission: src.judgesPerSubmission,
       sameTrackOnly: src.sameTrackOnly,
+      scaleMin: src.scaleMin,
       scaleMax: src.scaleMax,
       showCriteria: src.showCriteria,
       advancedOnly: src.advancedOnly,
