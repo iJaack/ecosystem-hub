@@ -7,6 +7,7 @@ import { recordAudit } from '@/lib/audit'
 import { prisma } from '@/lib/db'
 import { hackathonTargetName, recordProjectActivity } from '@/lib/project-activity'
 import { buildAnswersSchema, stageState } from './rules'
+import { matchesSubmissionConfirmation } from './submission-confirmation'
 import { canSubmitToStage } from './submissions'
 import { canEditProject, missingForSubmission, planSeal, submissionNote, TEAM_ROLES } from '@/app/(app)/projects/_lib/rules'
 
@@ -17,6 +18,7 @@ export const submitToStage = action(
       hackathonId: z.string().min(1),
       stageId: z.string().min(1),
       projectId: z.string().min(1),
+      confirmation: z.object({ versionId: z.string().min(1), updatedAt: z.iso.datetime(), teamUserIds: z.array(z.string().min(1)) }),
       trackIds: z.array(z.string()).max(20).transform((t) => [...new Set(t)]),
       answers: z.record(z.string(), z.unknown()),
       preexistingIdea: z.boolean(),
@@ -24,7 +26,7 @@ export const submitToStage = action(
     }).refine((v) => !v.preexistingIdea || v.builtDuringEvent, { message: 'Explain what you built during the hackathon', path: ['builtDuringEvent'] }),
     permission: 'user',
   },
-  async ({ hackathonId, stageId, projectId, trackIds, answers, preexistingIdea, builtDuringEvent }, user) => {
+  async ({ hackathonId, stageId, projectId, confirmation, trackIds, answers, preexistingIdea, builtDuringEvent }, user) => {
     const h = await prisma.hackathon.findUnique({
       where: { id: hackathonId },
       include: { event: { select: { slug: true, name: true } }, tracks: { select: { id: true } }, stages: { orderBy: { order: 'asc' }, include: { fields: true } } },
@@ -34,49 +36,52 @@ export const submitToStage = action(
     const stage = h.stages[idx]
     if (!stage) throw new ActionError('Stage not found')
 
-    const project = await prisma.project.findUnique({ where: { id: projectId }, include: { currentVersion: true, members: { include: { user: { select: { id: true, name: true } } } } } })
-    if (!project || project.archivedAt || !project.currentVersionId || !project.currentVersion) throw new ActionError('Project not found')
-    const missing = missingForSubmission(project.currentVersion)
-    if (missing.length) throw new ActionError(`Complete your project first - missing: ${missing.join(', ')}`)
-    const teamMembers = project.members.filter((m) => canEditProject(m.role)) // readers aren't on the hackathon team
-    const team = teamMembers.map((m) => m.userId)
-
-    const [submission, participants, clash] = await Promise.all([
-      prisma.submission.findUnique({ where: { hackathonId_projectId: { hackathonId, projectId } }, include: { entries: { select: { stageId: true, advancedAt: true } } } }),
-      prisma.participant.findMany({ where: { hackathonId, status: { in: ['active', 'rejected'] }, userId: { in: team } }, select: { userId: true, status: true } }),
-      h.allowMultipleSubmissions ? null : prisma.submission.findFirst({ where: { hackathonId, status: 'active', projectId: { not: projectId }, project: { members: { some: { userId: { in: team }, role: { in: TEAM_ROLES } } } } }, select: { id: true } }),
-    ])
-    const prev = h.stages[idx - 1]
-    const check = canSubmitToStage({
-      stage,
-      isFirstStage: idx === 0,
-      advancedFromPrevious: !!prev && !!submission?.entries.find((e) => e.stageId === prev.id)?.advancedAt,
-      submissionStatus: submission?.status ?? null,
-      team,
-      activeParticipants: new Set(participants.filter((p) => p.status === 'active').map((p) => p.userId)),
-      rejectedParticipants: new Set(participants.filter((p) => p.status === 'rejected').map((p) => p.userId)),
-      teamSizeMin: h.teamSizeMin,
-      teamSizeMax: h.teamSizeMax,
-      submitterId: user.id,
-      now: new Date(),
-    })
-    if (!check.ok) throw new ActionError(check.reason)
-    if (clash) throw new ActionError('Someone on this team is already part of another submission in this hackathon')
     if (h.tracks.length && !trackIds.length) throw new ActionError('Pick at least one track')
     if (trackIds.some((t) => !h.tracks.some((x) => x.id === t))) throw new ActionError('Unknown track')
     const parsed = buildAnswersSchema(stage.fields).safeParse(answers)
     if (!parsed.success) throw new ActionError(parsed.error.issues[0]?.message ?? 'Check your answers')
 
-    const teamSnapshot = teamMembers.map((m) => ({ userId: m.userId, name: m.user.name }))
     const { entry, reactivated } = await prisma.$transaction(async (tx) => {
-      // Unless multiple submissions are allowed, serialise per hackathon so "one active submission per person" holds under concurrency.
-      if (!h.allowMultipleSubmissions) {
-        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${hackathonId}))`
-        const clashNow = await tx.submission.findFirst({ where: { hackathonId, status: 'active', projectId: { not: projectId }, project: { members: { some: { userId: { in: team }, role: { in: TEAM_ROLES } } } } }, select: { id: true } })
-        if (clashNow) throw new ActionError('Someone on this team is already part of another submission in this hackathon')
-      }
-      // Seal the project's draft (or reuse the latest sealed version if nothing changed since).
-      const current = await tx.projectVersion.findUniqueOrThrow({ where: { id: project.currentVersionId! } })
+      // Unless multiple submissions are allowed, serialise per hackathon so the one-team rule holds.
+      if (!h.allowMultipleSubmissions) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${hackathonId}))`
+      // Block membership inserts, removals and role changes while checking the confirmed snapshot.
+      await tx.$queryRaw`SELECT id FROM projects WHERE id = ${projectId} FOR UPDATE`
+      await tx.$queryRaw`SELECT id FROM project_members WHERE "projectId" = ${projectId} FOR UPDATE`
+      const project = await tx.project.findUnique({
+        where: { id: projectId },
+        include: { members: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], include: { user: { select: { name: true } } } } },
+      })
+      if (!project || project.archivedAt || !project.currentVersionId) throw new ActionError('Project not found')
+      const teamSnapshot = project.members.filter((m) => canEditProject(m.role)).map((m) => ({ userId: m.userId, name: m.user.name }))
+      const team = teamSnapshot.map((m) => m.userId)
+      if (!team.includes(user.id)) throw new ForbiddenError('Only the project owner and writers can submit')
+      await tx.$queryRaw`SELECT id FROM project_versions WHERE id = ${project.currentVersionId} FOR UPDATE`
+      const current = await tx.projectVersion.findUniqueOrThrow({ where: { id: project.currentVersionId } })
+      if (!matchesSubmissionConfirmation(current, team, confirmation)) throw new ActionError('The project or team changed. Reload and confirm the current version before submitting.')
+      const missing = missingForSubmission(current)
+      if (missing.length) throw new ActionError(`Complete your project first - missing: ${missing.join(', ')}`)
+      await tx.$queryRaw`SELECT id FROM hackathon_submissions WHERE "hackathonId" = ${hackathonId} AND "projectId" = ${projectId} FOR UPDATE`
+      const [submission, participants, clash] = await Promise.all([
+        tx.submission.findUnique({ where: { hackathonId_projectId: { hackathonId, projectId } }, include: { entries: { select: { stageId: true, advancedAt: true } } } }),
+        tx.participant.findMany({ where: { hackathonId, status: { in: ['active', 'rejected'] }, userId: { in: team } }, select: { userId: true, status: true } }),
+        h.allowMultipleSubmissions ? null : tx.submission.findFirst({ where: { hackathonId, status: 'active', projectId: { not: projectId }, project: { members: { some: { userId: { in: team }, role: { in: TEAM_ROLES } } } } }, select: { id: true } }),
+      ])
+      const prev = h.stages[idx - 1]
+      const check = canSubmitToStage({
+        stage,
+        isFirstStage: idx === 0,
+        advancedFromPrevious: !!prev && !!submission?.entries.find((e) => e.stageId === prev.id)?.advancedAt,
+        submissionStatus: submission?.status ?? null,
+        team,
+        activeParticipants: new Set(participants.filter((p) => p.status === 'active').map((p) => p.userId)),
+        rejectedParticipants: new Set(participants.filter((p) => p.status === 'rejected').map((p) => p.userId)),
+        teamSizeMin: h.teamSizeMin,
+        teamSizeMax: h.teamSizeMax,
+        submitterId: user.id,
+        now: new Date(),
+      })
+      if (!check.ok) throw new ActionError(check.reason)
+      if (clash) throw new ActionError('Someone on this team is already part of another submission in this hackathon')
       if (planSeal(current) === 'seal-draft') {
         const stageLabel = h.stages.length > 1 ? ` - ${stage.name}` : ''
         await tx.projectVersion.update({ where: { id: current.id }, data: { sealedAt: new Date(), note: submissionNote(`${h.event.name}${stageLabel}`) } })
@@ -105,7 +110,7 @@ export const submitToStage = action(
       }
       return { entry: saved, reactivated }
     })
-    await recordAudit({ actorId: user.id, action: 'hackathon.entry.submit', entityType: 'StageEntry', entityId: entry.id, after: { stageId, projectVersionId: project.currentVersionId, trackIds, ...(reactivated && { reactivated: true }) } })
+    await recordAudit({ actorId: user.id, action: 'hackathon.entry.submit', entityType: 'StageEntry', entityId: entry.id, after: { stageId, projectVersionId: entry.projectVersionId, trackIds, ...(reactivated && { reactivated: true }) } })
     revalidatePath(`/events/${h.event.slug}`, 'layout')
     return { slug: h.event.slug }
   },

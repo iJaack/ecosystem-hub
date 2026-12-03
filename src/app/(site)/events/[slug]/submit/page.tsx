@@ -50,6 +50,7 @@ export default async function SubmitPage({ params, searchParams }: { params: Pro
   const submittedTo = (id: string) => mines.find((m) => m.projectId === id)?.entries.find((e) => e.stageId === stage.id)?.projectVersion.number ?? null
   const projects = (only ? myProjects.filter((p) => only.some((m) => m.projectId === p.id)) : myProjects).toSorted((a, b) => Number(!!submittedTo(b.id)) - Number(!!submittedTo(a.id)))
   const projectId = projects.find((p) => p.id === picked)?.id ?? projects[0]?.id ?? ''
+  const selectedVersion = projects.find((p) => p.id === projectId)?.currentVersion
   const mine = mines.find((m) => m.projectId === projectId)
   const entry = mine?.entries.find((e) => e.stageId === stage.id)
   const [fields, team] = await Promise.all([
@@ -73,6 +74,10 @@ export default async function SubmitPage({ params, searchParams }: { params: Pro
           stageId={stage.id}
           projects={projects.map((p) => ({ id: p.id, slug: p.slug, name: p.currentVersion?.name ?? '', tagline: p.currentVersion?.shortDescription ?? '', imageUrl: p.currentVersion?.logoUrl ?? p.currentVersion?.coverUrl ?? null, maturity: p.currentVersion?.maturity ?? null, versionNumber: p.currentVersion?.number ?? 0, sealed: !!p.currentVersion?.sealedAt, members: p._count.members, submittedVersion: submittedTo(p.id), missing: p.currentVersion ? missingForSubmission(p.currentVersion) : [] }))}
           projectId={projectId}
+          hackathonName={event.name}
+          confirmation={selectedVersion && team ? { versionId: selectedVersion.id, updatedAt: selectedVersion.updatedAt.toISOString(), teamUserIds: team.team.map((m) => m.userId) } : null}
+          teamNames={team?.team.map((m) => m.name) ?? []}
+          projectLinks={selectedVersion ? [selectedVersion.websiteUrl, selectedVersion.videoUrl, ...selectedVersion.githubRepos, ...selectedVersion.demoLinks].filter((link): link is string => !!link) : []}
           canCreate={!only}
           tracks={h.tracks}
           blockers={issues.blockers}

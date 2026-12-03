@@ -14,7 +14,7 @@ export async function listMyProjects(userId: string, roles?: string[]) {
     select: {
       id: true,
       slug: true,
-      currentVersion: { select: { name: true, shortDescription: true, logoUrl: true, coverUrl: true, maturity: true, number: true, sealedAt: true, updatedAt: true, fullDescription: true, techDescription: true, techStack: true, githubRepos: true, demoLinks: true, websiteUrl: true } },
+      currentVersion: { select: { id: true, videoUrl: true, name: true, shortDescription: true, logoUrl: true, coverUrl: true, maturity: true, number: true, sealedAt: true, updatedAt: true, fullDescription: true, techDescription: true, techStack: true, githubRepos: true, demoLinks: true, websiteUrl: true } },
       milestones: { where: { status: { in: ['planned', 'in_progress'] } }, orderBy: { targetDate: 'asc' }, take: 1, select: { title: true, targetDate: true } },
       _count: { select: { members: { where: role } } },
     },

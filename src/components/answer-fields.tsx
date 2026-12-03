@@ -40,7 +40,7 @@ export function AnswerFields({ fields, value, onChange }: { fields: AnswerField[
         if (f.type === 'multi_select') {
           const cur = (value[f.id] as string[] | undefined) ?? []
           return (
-            <fieldset key={f.id} className="space-y-2">
+            <fieldset key={f.id} id={id} className="space-y-2">
               <legend className="text-sm">{label}</legend>
               {help}
               <ChipToggle label={f.label} options={f.options.map((o) => ({ value: o, label: o }))} value={cur} onChange={(v) => set(f.id, v)} />
