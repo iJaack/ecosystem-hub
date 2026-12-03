@@ -9,10 +9,11 @@ import { SectionCard } from '@/components/section-card'
 import { StatusPill } from '@/components/status-pill'
 import { prisma } from '@/lib/db'
 import { requireUser } from '@/lib/guards'
+import { fromParam } from '@/lib/params'
 
 export const metadata = { title: 'Submission' }
 
-export default async function SubmissionPage({ params }: { params: Promise<{ id: string; submissionId: string }> }) {
+export default async function SubmissionPage({ params, searchParams }: { params: Promise<{ id: string; submissionId: string }>; searchParams: Promise<{ from?: string | string[] }> }) {
   const user = await requireUser()
   const { id, submissionId } = await params
   const h = await getManagedHackathon(id, user)
@@ -27,7 +28,7 @@ export default async function SubmissionPage({ params }: { params: Promise<{ id:
   const unregistered = unregisteredMembers({ team, registrations: await getRegistrations(h.id, team.map((m) => m.userId)) })
   return (
     <div className="space-y-8">
-      <BackLink href={`/manage/hackathons/${h.id}/submissions`}>Submissions</BackLink>
+      <BackLink href={`/manage/hackathons/${h.id}/submissions${fromParam((await searchParams).from)}`}>Submissions</BackLink>
       {unregistered.length > 0 && <p role="status" className="rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm">Not registered for this hackathon: {unregistered.join(', ')}.</p>}
       {h.stages.map((st) => {
         const e = s.entries.find((x) => x.stageId === st.id)

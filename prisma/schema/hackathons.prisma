@@ -67,7 +67,11 @@ model HackathonPrize {
   id          String          @id @default(cuid())
   hackathonId String
   hackathon   Hackathon       @relation(fields: [hackathonId], references: [id], onDelete: Cascade)
-  /// null = overall prize
+  /// placement | sponsor
+  kind        String          @default("placement")
+  sponsor     String?
+  eligibilityHint String?
+  /// null = overall or sponsor prize
   trackId     String?
   track       HackathonTrack? @relation(fields: [trackId], references: [id], onDelete: Cascade)
   placement   Int             @default(1)
@@ -210,6 +214,7 @@ model Submission {
   projectId   String
   project     Project      @relation(fields: [projectId], references: [id], onDelete: Restrict)
   trackIds    String[]
+  sponsorPrizeIds String[]    @default([])
   /// active | withdrawn | disqualified
   status      String       @default("active")
   createdById String?

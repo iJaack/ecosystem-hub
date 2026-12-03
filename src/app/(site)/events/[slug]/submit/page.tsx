@@ -75,6 +75,8 @@ export default async function SubmitPage({ params, searchParams }: { params: Pro
           projectId={projectId}
           canCreate={!only}
           tracks={h.tracks}
+          sponsorPrizes={h.prizes.filter((p) => p.kind === 'sponsor')}
+          initialSponsorPrizeIds={mine?.sponsorPrizeIds ?? []}
           blockers={issues.blockers}
           warnings={issues.warnings}
           chooseTracks={idx === 0 || !mine || !mine.trackIds.length}

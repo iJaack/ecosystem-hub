@@ -8,6 +8,7 @@ import { userSearchWhere } from '@/lib/user-search'
 import { assignAll, entryTracks } from './judging'
 import { TEAM_ROLES } from '@/app/(app)/projects/_lib/rules'
 import { canManageHackathon, needsOrganizerTerms } from './rules'
+import { submissionFilterWhere, type SubmissionFilters } from './sponsor-prizes'
 
 /** Full hackathon for the organiser console, or null if the user may not manage it. */
 export const getManagedHackathon = cache(async (id: string, user: CurrentUser) => {
@@ -173,7 +174,7 @@ export async function getStagesJudging(stageIds: string[]) {
     orderBy: { submittedAt: 'asc' },
     include: {
       projectVersion: { select: { name: true, shortDescription: true, number: true } },
-      submission: { select: { id: true, status: true, trackIds: true, project: { select: { members: { select: { userId: true } } } } } },
+      submission: { select: { id: true, status: true, trackIds: true, sponsorPrizeIds: true, project: { select: { members: { select: { userId: true } } } } } },
       assignments: { include: { judge: { select: { email: true, user: { select: { name: true } } } }, review: { select: { total: true, scores: true, submittedAt: true, conflictDeclared: true } } } },
     },
   })
@@ -184,14 +185,14 @@ export async function getStagesJudging(stageIds: string[]) {
 export async function listAwardableSubmissions(hackathonId: string) {
   return prisma.submission.findMany({
     where: { hackathonId, status: 'active' },
-    select: { id: true, trackIds: true, entries: { orderBy: { stage: { order: 'desc' } }, take: 1, select: { stage: { select: { name: true } }, projectVersion: { select: { name: true } } } } },
+    select: { id: true, trackIds: true, sponsorPrizeIds: true, entries: { orderBy: { stage: { order: 'desc' } }, take: 1, select: { stage: { select: { name: true } }, projectVersion: { select: { name: true } } } } },
   })
 }
 
 /** `q` matches the project name or a team member's name/email. */
-export async function listSubmissions(hackathonId: string, q?: string) {
+export async function listSubmissions(hackathonId: string, q?: string, filters: SubmissionFilters = {}) {
   return prisma.submission.findMany({
-    where: { hackathonId, ...(q && { project: { OR: [{ currentVersion: { name: { contains: q, mode: 'insensitive' } } }, { members: { some: { user: userSearchWhere(q) } } }] } }) },
+    where: { hackathonId, ...submissionFilterWhere(filters), ...(q && { project: { OR: [{ currentVersion: { name: { contains: q, mode: 'insensitive' } } }, { members: { some: { user: userSearchWhere(q) } } }] } }) },
     orderBy: { createdAt: 'asc' },
     include: {
       project: { include: { currentVersion: { select: { name: true, shortDescription: true } }, members: { include: { user: { select: { name: true, email: true } } } } } },

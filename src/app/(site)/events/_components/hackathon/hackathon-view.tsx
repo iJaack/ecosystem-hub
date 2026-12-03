@@ -48,11 +48,13 @@ export function HackathonView({ event, h, signedIn, mine, share, manage }: { eve
   const results = h.resultsPublishedAt ? h.prizes.flatMap((p) => p.awards.filter((a) => a.submission.status === 'active' && a.submission.entries[0]).map((a) => ({ p, a }))) : []
   // ponytail: a place without an amount is just a ranking slot for awards - not advertised as a prize
   const listed = h.prizes.filter((p) => p.amount)
-  const overall = listed.filter((p) => !p.trackId)
+  const overall = listed.filter((p) => !p.trackId && p.kind !== 'sponsor')
+  const sponsorPrizes = h.prizes.filter((p) => p.kind === 'sponsor')
   const sections = [
     ['about', 'About', true],
     ['tracks', 'Tracks', h.tracks.length > 0],
     ['prizes', 'Prizes', overall.length > 0 || !!h.prizePool],
+    ['sponsor-prizes', 'Sponsor prizes', sponsorPrizes.length > 0],
     ['timeline', 'Timeline', h.stages.length > 0],
     ['rules', 'Rules', !!h.rulesMd],
     ['results', 'Winners', results.length > 0],
@@ -150,7 +152,7 @@ export function HackathonView({ event, h, signedIn, mine, share, manage }: { eve
             <ul className="grid border-t border-line sm:grid-cols-2 lg:grid-cols-3">
               {results.map(({ p, a }, i) => (
                 <li key={a.id} className={cn('wash border-b border-line px-6 py-8 sm:px-8', i % 2 === 1 && 'sm:border-l', i % 2 === 1 && i % 3 === 0 && 'lg:border-l-0', i % 3 !== 0 && 'lg:border-l')}>
-                  <p className="meta text-brand">{p.title}{p.placementTo ? ` - ${placeTitle(a.placement)}` : ''}{p.trackId ? ` - ${h.tracks.find((t) => t.id === p.trackId)?.name}` : ''}</p>
+                  <p className="meta text-brand">{p.title}{p.placementTo ? ` - ${placeTitle(a.placement)}` : ''}{p.trackId ? ` - ${h.tracks.find((t) => t.id === p.trackId)?.name}` : ''}{p.sponsor ? ` - ${p.sponsor}` : ''}</p>
                   <p className="mt-3 font-heading text-3xl tracking-[-0.02em] text-fg-heading">{a.submission.entries[0]!.projectVersion.name}</p>
                   <p className="mt-2 text-fg-muted">{a.submission.entries[0]!.projectVersion.shortDescription}</p>
                   {p.amount && <p className="meta mt-5">{p.amount}</p>}
@@ -234,6 +236,22 @@ export function HackathonView({ event, h, signedIn, mine, share, manage }: { eve
                 </li>
               ))}
             </ul>}
+          </section>
+        )}
+
+        {sponsorPrizes.length > 0 && (
+          <section id="sponsor-prizes">
+            <SectionHeading title={<>Sponsor prizes<Dot /></>}>Opt in when you submit your project.</SectionHeading>
+            <ul className="divide-y divide-line border-y border-line">
+              {sponsorPrizes.map((p) => (
+                <li key={p.id} className="space-y-1 py-4">
+                  <h3 className="text-fg-heading">{p.title}{p.amount ? ` - ${p.amount}` : ''}</h3>
+                  <p className="meta">{p.sponsor}</p>
+                  {p.description && <p className="text-fg-body">{p.description}</p>}
+                  {p.eligibilityHint && <p className="text-sm text-fg-muted">{p.eligibilityHint}</p>}
+                </li>
+              ))}
+            </ul>
           </section>
         )}
 

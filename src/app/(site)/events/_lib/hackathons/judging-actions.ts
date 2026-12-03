@@ -14,6 +14,7 @@ import { sendMail } from '@/lib/mailer'
 import { assignRandom, entryTracks, isConflicted, judgeEligibility, weightedTotal, type Pair } from './judging'
 import { assertManage } from './manage'
 import { judgingOpen, prizePlaces } from './rules'
+import { enteredPrize } from './sponsor-prizes'
 
 const id = z.string().min(1)
 const siteUrl = () => process.env.NEXT_PUBLIC_SITE_URL || 'https://hub.team1.network'
@@ -225,18 +226,21 @@ export const setSubmissionStatus = action({ schema: z.object({ hackathonId: id, 
 
 export const setAward = action({ schema: z.object({ hackathonId: id, prizeId: id, placement: z.number().int().min(1).max(100), submissionId: z.string().optional().transform((v) => v || null) }), permission: 'user' }, async ({ hackathonId, prizeId, placement, submissionId }, user) => {
   const h = await assertManage(hackathonId, user)
-  const prize = await prisma.hackathonPrize.findFirst({ where: { id: prizeId, hackathonId } })
-  if (!prize) throw new ActionError('Prize not found')
-  if (!prizePlaces(prize).includes(placement)) throw new ActionError('That place isn’t part of this prize')
-  if (submissionId) {
-    const sub = await prisma.submission.findFirst({ where: { id: submissionId, hackathonId, status: 'active' } })
-    if (!sub) throw new ActionError('Submission not found')
-    if (prize.trackId && !sub.trackIds.includes(prize.trackId)) throw new ActionError('That team didn’t enter this prize’s track')
-    if (await prisma.award.count({ where: { prizeId, submissionId, placement: { not: placement } } })) throw new ActionError('That team already has another place of this prize')
-    await prisma.award.upsert({ where: { prizeId_placement: { prizeId, placement } }, create: { prizeId, placement, submissionId }, update: { submissionId } })
-  } else {
-    await prisma.award.deleteMany({ where: { prizeId, placement } })
-  }
+  await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${hackathonId}))`
+    const prize = await tx.hackathonPrize.findFirst({ where: { id: prizeId, hackathonId } })
+    if (!prize) throw new ActionError('Prize not found')
+    if (!prizePlaces(prize).includes(placement)) throw new ActionError('That place isn’t part of this prize')
+    if (submissionId) {
+      const sub = await tx.submission.findFirst({ where: { id: submissionId, hackathonId, status: 'active' } })
+      if (!sub) throw new ActionError('Submission not found')
+      if (!enteredPrize(sub, prize)) throw new ActionError(prize.kind === 'sponsor' ? 'That team didn’t opt in to this sponsor prize' : 'That team didn’t enter this prize’s track')
+      if (await tx.award.count({ where: { prizeId, submissionId, placement: { not: placement } } })) throw new ActionError('That team already has another place of this prize')
+      await tx.award.upsert({ where: { prizeId_placement: { prizeId, placement } }, create: { prizeId, placement, submissionId }, update: { submissionId } })
+    } else {
+      await tx.award.deleteMany({ where: { prizeId, placement } })
+    }
+  })
   await recordAudit({ actorId: user.id, action: 'hackathon.award.set', entityType: 'HackathonPrize', entityId: prizeId, after: { placement, submissionId } })
   revalidatePath(`/manage/hackathons/${hackathonId}`, 'layout')
   revalidatePath(`/events/${h.event.slug}`, 'layout')

@@ -2,6 +2,7 @@ import { getManagedHackathon, getStagesJudging, listSubmissions } from '@/app/(s
 import { rankEntries } from '@/app/(site)/events/_lib/hackathons/judging'
 import { placeTitle } from '@/app/(site)/events/_lib/hackathons/rules'
 import { getCurrentUser } from '@/lib/session'
+import { textParam } from '@/lib/params'
 
 // CSV of every submission with per-stage version, score, rank and advancement.
 // Guarded like the console (organisers + hackathons.manage). Scores of a stage
@@ -13,12 +14,14 @@ const cell = (v: unknown) => {
   return `"${(/^[=+\-@\t\r]/.test(s) ? `'${s}` : s).replaceAll('"', '""')}"`
 }
 
-export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
+export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const user = await getCurrentUser()
   if (!user) return new Response('Unauthorized', { status: 401 })
   const h = await getManagedHackathon((await params).id, user)
   if (!h) return new Response('Not found', { status: 404 })
-  const [subs, byStage] = await Promise.all([listSubmissions(h.id), getStagesJudging(h.stages.map((s) => s.id))])
+  const query = new URL(req.url).searchParams
+  const filters = { track: textParam(query.get('track') ?? undefined), sponsor: textParam(query.get('sponsor') ?? undefined) }
+  const [subs, byStage] = await Promise.all([listSubmissions(h.id, textParam(query.get('q') ?? undefined), filters), getStagesJudging(h.stages.map((s) => s.id))])
   const perStage = h.stages.map((s) => {
     const entries = byStage.get(s.id) ?? []
     const ranked = s.judgingClosedAt
@@ -26,7 +29,8 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
       : []
     return { s, entries, ranked }
   })
-  const header = ['Project', 'Status', 'Tracks', 'Team', 'Emails', ...h.stages.flatMap((s) => [`${s.name} version`, `${s.name} score`, `${s.name} rank`, `${s.name} advanced`]), 'Awards']
+  const header = ['Project', 'Status', 'Tracks', 'Sponsor prizes', 'Team', 'Emails', ...h.stages.flatMap((s) => [`${s.name} version`, `${s.name} score`, `${s.name} rank`, `${s.name} advanced`]), 'Awards']
+  const sponsorNames = new Map(h.prizes.filter((p) => p.kind === 'sponsor').map((p) => [p.id, `${p.sponsor}: ${p.title}`]))
   const rows = subs.map((sub) => {
     const stageCols = perStage.flatMap(({ entries, ranked }) => {
       const e = entries.find((x) => x.submission.id === sub.id)
@@ -39,6 +43,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
       sub.project.currentVersion?.name,
       sub.status,
       sub.trackIds.map((t) => h.tracks.find((x) => x.id === t)?.name).join('; '),
+      sub.sponsorPrizeIds.map((id) => sponsorNames.get(id)).filter(Boolean).join('; '),
       sub.project.members.map((m) => m.user.name).join('; '),
       sub.project.members.map((m) => m.user.email).join('; '),
       ...stageCols,

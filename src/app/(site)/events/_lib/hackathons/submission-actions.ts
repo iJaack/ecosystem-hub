@@ -8,6 +8,7 @@ import { prisma } from '@/lib/db'
 import { hackathonTargetName, recordProjectActivity } from '@/lib/project-activity'
 import { buildAnswersSchema, stageState } from './rules'
 import { canSubmitToStage } from './submissions'
+import { sponsorPrizeSelectionSchema } from './sponsor-prizes'
 import { canEditProject, missingForSubmission, planSeal, submissionNote, TEAM_ROLES } from '@/app/(app)/projects/_lib/rules'
 
 /** Submit (or update) a project to a stage: pins the project's CURRENT version and the team. */
@@ -18,13 +19,14 @@ export const submitToStage = action(
       stageId: z.string().min(1),
       projectId: z.string().min(1),
       trackIds: z.array(z.string()).max(20).transform((t) => [...new Set(t)]),
+      sponsorPrizeIds: sponsorPrizeSelectionSchema.optional(),
       answers: z.record(z.string(), z.unknown()),
       preexistingIdea: z.boolean(),
       builtDuringEvent: z.string().trim().max(5000).optional().transform((v) => v || null),
     }).refine((v) => !v.preexistingIdea || v.builtDuringEvent, { message: 'Explain what you built during the hackathon', path: ['builtDuringEvent'] }),
     permission: 'user',
   },
-  async ({ hackathonId, stageId, projectId, trackIds, answers, preexistingIdea, builtDuringEvent }, user) => {
+  async ({ hackathonId, stageId, projectId, trackIds, sponsorPrizeIds, answers, preexistingIdea, builtDuringEvent }, user) => {
     const h = await prisma.hackathon.findUnique({
       where: { id: hackathonId },
       include: { event: { select: { slug: true, name: true } }, tracks: { select: { id: true } }, stages: { orderBy: { order: 'asc' }, include: { fields: true } } },
@@ -69,11 +71,19 @@ export const submitToStage = action(
 
     const teamSnapshot = teamMembers.map((m) => ({ userId: m.userId, name: m.user.name }))
     const { entry, reactivated } = await prisma.$transaction(async (tx) => {
-      // Unless multiple submissions are allowed, serialise per hackathon so "one active submission per person" holds under concurrency.
-      if (!h.allowMultipleSubmissions) {
+      // Share the lock with sponsor prize deletion and award assignment when updating opt-ins.
+      if (!h.allowMultipleSubmissions || sponsorPrizeIds !== undefined) {
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${hackathonId}))`
+      }
+      if (!h.allowMultipleSubmissions) {
         const clashNow = await tx.submission.findFirst({ where: { hackathonId, status: 'active', projectId: { not: projectId }, project: { members: { some: { userId: { in: team }, role: { in: TEAM_ROLES } } } } }, select: { id: true } })
         if (clashNow) throw new ActionError('Someone on this team is already part of another submission in this hackathon')
+      }
+      if (sponsorPrizeIds !== undefined) {
+        const valid = await tx.hackathonPrize.count({ where: { hackathonId, kind: 'sponsor', id: { in: sponsorPrizeIds } } })
+        if (valid !== sponsorPrizeIds.length) throw new ActionError('Unknown sponsor prize')
+        const award = await tx.award.findFirst({ where: { submission: { hackathonId, projectId }, prize: { kind: 'sponsor', id: { notIn: sponsorPrizeIds } } }, select: { id: true } })
+        if (award) throw new ActionError('You cannot opt out of a sponsor prize after it has been awarded to your team')
       }
       // Seal the project's draft (or reuse the latest sealed version if nothing changed since).
       const current = await tx.projectVersion.findUniqueOrThrow({ where: { id: project.currentVersionId! } })
@@ -83,8 +93,9 @@ export const submitToStage = action(
       }
       const sub = await tx.submission.upsert({
         where: { hackathonId_projectId: { hackathonId, projectId } },
-        create: { hackathonId, projectId, trackIds, createdById: user.id },
-        update: idx === 0 || !submission?.trackIds.length ? { trackIds } : {}, // tracks are chosen in the first stage, a team's first submission, or when it has none yet (tracks added later)
+        create: { hackathonId, projectId, trackIds, sponsorPrizeIds, createdById: user.id },
+        // Tracks are chosen in the first stage, a team's first submission, or when it has none yet (tracks added later).
+        update: { ...(idx === 0 || !submission?.trackIds.length ? { trackIds } : {}), sponsorPrizeIds },
       })
       // Submitting a withdrawn submission again makes it active again. Only from 'withdrawn': a disqualification stays.
       const reactivated = (await tx.submission.updateMany({ where: { id: sub.id, status: 'withdrawn' }, data: { status: 'active' } })).count > 0
@@ -105,7 +116,7 @@ export const submitToStage = action(
       }
       return { entry: saved, reactivated }
     })
-    await recordAudit({ actorId: user.id, action: 'hackathon.entry.submit', entityType: 'StageEntry', entityId: entry.id, after: { stageId, projectVersionId: project.currentVersionId, trackIds, ...(reactivated && { reactivated: true }) } })
+    await recordAudit({ actorId: user.id, action: 'hackathon.entry.submit', entityType: 'StageEntry', entityId: entry.id, after: { stageId, projectVersionId: project.currentVersionId, trackIds, sponsorPrizeIds, ...(reactivated && { reactivated: true }) } })
     revalidatePath(`/events/${h.event.slug}`, 'layout')
     return { slug: h.event.slug }
   },

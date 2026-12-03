@@ -3,6 +3,7 @@ import { Download, Trophy } from 'lucide-react'
 import { getManagedHackathon, getStageJudging, listAwardableSubmissions } from '@/app/(site)/events/_lib/hackathons/queries'
 import { rankEntries } from '@/app/(site)/events/_lib/hackathons/judging'
 import { placeTitle, prizePlaces } from '@/app/(site)/events/_lib/hackathons/rules'
+import { enteredPrize } from '@/app/(site)/events/_lib/hackathons/sponsor-prizes'
 import { SectionCard } from '@/components/section-card'
 import { Button } from '@/components/ui/button'
 import { requireUser } from '@/lib/guards'
@@ -22,18 +23,18 @@ export default async function ResultsPage({ params }: { params: Promise<{ id: st
     : entries.map((e) => ({ entryId: e.id, rank: null, mean: null }))
   const byId = new Map(entries.map((e) => [e.id, e]))
   const inLast = new Set(entries.map((e) => e.submission.id))
-  // Overall prizes: teams of the last stage, ranked. Track prizes: those first, then the track's teams that left earlier.
-  const options = (trackId: string | null) => [
+  // Overall prizes: teams of the last stage, ranked. Track and sponsor prizes also include entrants from earlier stages.
+  const options = (prize: (typeof h.prizes)[number]) => [
     ...ranked
       .map((r) => byId.get(r.entryId)!)
-      .filter((e) => !trackId || e.submission.trackIds.includes(trackId))
+      .filter((e) => enteredPrize(e.submission, prize))
       .map((e) => {
         const r = ranked.find((x) => x.entryId === e.id)!
         return { id: e.submission.id, label: `${r.rank ? `#${r.rank} ` : ''}${e.projectVersion.name}${r.mean != null ? ` (${r.mean})` : ''}` }
       }),
-    ...(trackId
+    ...(prize.trackId || prize.kind === 'sponsor'
       ? awardable
-          .filter((s) => !inLast.has(s.id) && s.trackIds.includes(trackId) && s.entries[0])
+          .filter((s) => !inLast.has(s.id) && enteredPrize(s, prize) && s.entries[0])
           .map((s) => ({ id: s.id, label: `${s.entries[0]!.projectVersion.name} (left in ${s.entries[0]!.stage.name})` }))
       : []),
   ]
@@ -62,12 +63,12 @@ export default async function ResultsPage({ params }: { params: Promise<{ id: st
                   <Trophy className="size-4 shrink-0 text-brand" aria-hidden />
                   <div className="min-w-0">
                     <p className="truncate text-fg-heading">{p.title}{p.amount && <span className="text-fg-muted"> - {p.amount}</span>}</p>
-                    <p className="text-xs text-fg-muted">{p.trackId ? h.tracks.find((t) => t.id === p.trackId)?.name : 'Overall'}</p>
+                    <p className="text-xs text-fg-muted">{p.kind === 'sponsor' ? p.sponsor : p.trackId ? h.tracks.find((t) => t.id === p.trackId)?.name : 'Overall'}</p>
                   </div>
                 </div>
                 <div className="flex flex-col gap-2 sm:w-96">
                   {prizePlaces(p).map((place) => (
-                    <AwardSelect key={place} hackathonId={h.id} prizeId={p.id} placement={place} label={p.placementTo ? placeTitle(place) : undefined} value={p.awards.find((a) => a.placement === place)?.submissionId ?? null} options={withCurrent(options(p.trackId), p.awards.find((a) => a.placement === place)?.submissionId)} />
+                    <AwardSelect key={place} hackathonId={h.id} prizeId={p.id} placement={place} label={p.placementTo ? placeTitle(place) : undefined} value={p.awards.find((a) => a.placement === place)?.submissionId ?? null} options={withCurrent(options(p), p.awards.find((a) => a.placement === place)?.submissionId)} />
                   ))}
                 </div>
               </li>

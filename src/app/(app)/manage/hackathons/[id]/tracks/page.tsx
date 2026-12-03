@@ -12,6 +12,8 @@ export default async function TracksPage({ params }: { params: Promise<{ id: str
   const user = await requireUser()
   const h = await getManagedHackathon((await params).id, user)
   if (!h) notFound()
+  const sponsorPrizes = h.prizes.filter((p) => p.kind === 'sponsor')
+  const placementPrizes = h.prizes.filter((p) => p.kind !== 'sponsor')
   const groups = [{ id: null as string | null, name: 'Overall' }, ...h.tracks.map((t) => ({ id: t.id as string | null, name: t.name }))]
   return (
     <div className="grid gap-8 lg:grid-cols-2">
@@ -37,12 +39,12 @@ export default async function TracksPage({ params }: { params: Promise<{ id: str
       </SectionCard>
       <SectionCard title="Prizes" description="Set a total pool, per-place prizes, or both. Awarded after the last stage closes." actions={<PrizeDialog hackathonId={h.id} tracks={h.tracks} trigger={<Button size="sm" variant="outline"><Plus aria-hidden /> Prize</Button>} />}>
         <div className="mb-6 border-b border-line pb-6"><PrizePoolForm hackathonId={h.id} initial={h.prizePool} /></div>
-        {h.prizes.length === 0 ? (
+        {placementPrizes.length === 0 ? (
           <p className="text-sm text-fg-muted">No per-place prizes.</p>
         ) : (
           <div className="space-y-6">
             {groups.map((g) => {
-              const prizes = h.prizes.filter((p) => p.trackId === g.id)
+              const prizes = placementPrizes.filter((p) => p.trackId === g.id)
               if (!prizes.length) return null
               return (
                 <div key={g.id ?? 'overall'}>
@@ -63,6 +65,26 @@ export default async function TracksPage({ params }: { params: Promise<{ id: str
               )
             })}
           </div>
+        )}
+      </SectionCard>
+      <SectionCard title="Sponsor prizes" description="Optional. Teams opt in when they submit, independently of their tracks." actions={<PrizeDialog hackathonId={h.id} tracks={[]} sponsorMode trigger={<Button size="sm" variant="outline"><Plus aria-hidden /> Sponsor prize</Button>} />}>
+        {sponsorPrizes.length === 0 ? (
+          <p className="text-sm text-fg-muted">No sponsor prizes.</p>
+        ) : (
+          <ul className="divide-y divide-line">
+            {sponsorPrizes.map((p) => (
+              <li key={p.id} className="flex items-center justify-between gap-3 py-3">
+                <div className="min-w-0">
+                  <p className="truncate text-fg-heading">{p.title}</p>
+                  <p className="text-sm text-fg-muted">by {p.sponsor}</p>
+                </div>
+                <div className="flex shrink-0">
+                  <PrizeDialog hackathonId={h.id} tracks={[]} prize={p} sponsorMode trigger={<Button size="sm" variant="ghost">Edit</Button>} />
+                  <DeletePrize hackathonId={h.id} prize={p} />
+                </div>
+              </li>
+            ))}
+          </ul>
         )}
       </SectionCard>
     </div>

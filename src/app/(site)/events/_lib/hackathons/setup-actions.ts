@@ -171,6 +171,9 @@ export const savePrize = action(
     schema: z.object({
       hackathonId: id,
       prizeId: id.optional(),
+      kind: z.enum(['placement', 'sponsor']).default('placement'),
+      sponsor: optText(80),
+      eligibilityHint: optText(500),
       trackId: z.string().optional().transform((v) => v || null),
       placement: z.coerce.number().int().min(1).max(100),
       placementTo: z.union([z.literal(''), z.coerce.number().int().min(1).max(100)]).optional().transform((v) => v || null),
@@ -183,9 +186,13 @@ export const savePrize = action(
   },
   async ({ hackathonId, prizeId, ...data }, user) => {
     const h = await assertManage(hackathonId, user)
+    if (data.kind === 'sponsor') {
+      if (!data.sponsor) throw new ActionError('Name the sponsor')
+      if (data.trackId || data.placement !== 1 || data.placementTo) throw new ActionError('Sponsor prizes are separate from track and placement prizes')
+    } else if (data.sponsor || data.eligibilityHint) throw new ActionError('Sponsor details are only for sponsor prizes')
     if (data.trackId && !(await prisma.hackathonTrack.count({ where: { id: data.trackId, hackathonId } }))) throw new ActionError('Unknown track')
     if (prizeId) {
-      const r = await prisma.hackathonPrize.updateMany({ where: { id: prizeId, hackathonId }, data })
+      const r = await prisma.hackathonPrize.updateMany({ where: { id: prizeId, hackathonId, kind: data.kind }, data })
       if (!r.count) throw new ActionError('Prize not found')
       // places that left the range lose their winner
       await prisma.award.deleteMany({ where: { prizeId, NOT: { placement: { gte: data.placement, lte: data.placementTo ?? data.placement } } } })
@@ -209,8 +216,15 @@ export const setPrizePool = action({ schema: z.object({ hackathonId: id, prizePo
 
 export const deletePrize = action({ schema: z.object({ hackathonId: id, prizeId: id }), permission: 'user' }, async ({ hackathonId, prizeId }, user) => {
   const h = await assertManage(hackathonId, user)
-  const r = await prisma.hackathonPrize.deleteMany({ where: { id: prizeId, hackathonId } })
-  if (!r.count) throw new ActionError('Prize not found')
+  await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${hackathonId}))`
+    const prize = await tx.hackathonPrize.findFirst({ where: { id: prizeId, hackathonId } })
+    if (!prize) throw new ActionError('Prize not found')
+    if (prize.kind === 'sponsor' && await tx.submission.findFirst({ where: { hackathonId, sponsorPrizeIds: { has: prizeId } }, select: { id: true } })) {
+      throw new ActionError('Teams entered this sponsor prize, so it cannot be deleted')
+    }
+    await tx.hackathonPrize.deleteMany({ where: { id: prizeId, hackathonId } })
+  })
   await recordAudit({ actorId: user.id, action: 'hackathon.prize.delete', entityType: 'Hackathon', entityId: hackathonId, before: { prizeId } })
   revalidate(h)
   return null
