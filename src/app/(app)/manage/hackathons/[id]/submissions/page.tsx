@@ -83,6 +83,7 @@ export default async function SubmissionsPage({ params, searchParams }: {
   const shown = rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
   return (
     <section className="min-w-0">
+      <Link href={`/manage/hackathons/${h.id}/drafts`} className="mb-3 inline-flex min-h-11 items-center text-sm text-fg-heading underline underline-offset-4">Not submitted: shared drafts</Link>
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <SearchForm className="mb-0 flex-1 basis-56" q={q} placeholder="Search project or team member" keep={Object.fromEntries(Object.entries({ track: filters.track, sponsor: filters.sponsor, ...((sort.key !== 'createdAt' || sort.dir !== 'asc') && { sort: sort.key, dir: sort.dir }) }).filter((e): e is [string, string] => !!e[1]))} />
         <Button asChild variant="outline"><a href={`/manage/hackathons/${h.id}/export.csv?${exportParams}`}>Export CSV</a></Button>

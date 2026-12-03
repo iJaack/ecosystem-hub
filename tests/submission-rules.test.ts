@@ -1,6 +1,6 @@
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
-import { canChooseTracks, canSubmitToStage, checkTrackSelection, MAX_SUBMISSION_TRACKS, teamIssues, teamRegistrationLabel, unregisteredMembers } from '@/app/(site)/events/_lib/hackathons/submissions'
+import { canChooseTracks, canSubmitToStage, checkTrackSelection, MAX_SUBMISSION_TRACKS, submissionStatusLabel, teamIssues, teamRegistrationLabel, unregisteredMembers } from '@/app/(site)/events/_lib/hackathons/submissions'
 
 test('only required hackathons with tracks reject an empty selection', () => {
   assert.deepEqual(checkTrackSelection([], ['track-a'], true), { ok: false, reason: 'Pick at least one track' })
@@ -118,4 +118,12 @@ test('joined team members display their registration state', () => {
   ] as const) {
     assert.equal(teamRegistrationLabel({ joined: true, status }), label)
   }
+})
+
+test('labels actual stage entry state, including withdrawal and disqualification', () => {
+  assert.equal(submissionStatusLabel(null, null), 'Draft, not submitted to this stage')
+  assert.equal(submissionStatusLabel('active', null), 'Draft, not submitted to this stage')
+  assert.equal(submissionStatusLabel('active', 'Thu, Dec 3, 2026, 11:00 AM CET'), 'Submitted on Thu, Dec 3, 2026, 11:00 AM CET')
+  assert.equal(submissionStatusLabel('withdrawn', 'prior timestamp'), 'Withdrawn, not submitted')
+  assert.equal(submissionStatusLabel('disqualified', 'prior timestamp'), 'Disqualified')
 })

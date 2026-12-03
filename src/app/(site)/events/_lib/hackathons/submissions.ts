@@ -88,3 +88,10 @@ export function teamRegistrationLabel(member: { joined: false } | { joined: true
 export function unregisteredMembers(c: Team): string[] {
   return c.team.filter((m) => c.registrations.get(m.userId) !== 'active').map((m) => `${m.name} (${registrationLabel(c.registrations.get(m.userId))})`)
 }
+
+/** References a stage entry, not whether the project itself has a sealed version. */
+export function submissionStatusLabel(status: string | null, submittedAtLabel: string | null): string {
+  if (status === 'withdrawn') return 'Withdrawn, not submitted'
+  if (status === 'disqualified') return 'Disqualified'
+  return status === 'active' && submittedAtLabel ? `Submitted on ${submittedAtLabel}` : 'Draft, not submitted to this stage'
+}

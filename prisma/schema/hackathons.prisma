@@ -46,6 +46,7 @@ model Hackathon {
   fields       FormField[]
   participants Participant[]
   submissions  Submission[]
+  draftProjects HackathonProject[]
 
   @@map("hackathons")
 }
@@ -302,4 +303,17 @@ model Award {
 
   @@unique([prizeId, placement])
   @@map("hackathon_awards")
+}
+
+/// A project explicitly shared with the organisers before it becomes a submission.
+model HackathonProject {
+  hackathonId String
+  hackathon   Hackathon @relation(fields: [hackathonId], references: [id], onDelete: Cascade)
+  projectId   String
+  project     Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdAt   DateTime  @default(now())
+
+  @@id([hackathonId, projectId])
+  @@index([projectId])
+  @@map("hackathon_projects")
 }
