@@ -195,7 +195,7 @@ export async function listSubmissions(hackathonId: string, q?: string) {
     orderBy: { createdAt: 'asc' },
     include: {
       project: { include: { currentVersion: { select: { name: true, shortDescription: true } }, members: { include: { user: { select: { name: true, email: true } } } } } },
-      entries: { orderBy: { submittedAt: 'asc' }, select: { stageId: true, advancedAt: true, projectVersion: { select: { number: true, maturity: true } } } },
+      entries: { orderBy: [{ submittedAt: 'asc' }, { id: 'asc' }], select: { stageId: true, advancedAt: true, teamSnapshot: true, projectVersion: { select: { number: true, maturity: true } } } },
     },
   })
 }

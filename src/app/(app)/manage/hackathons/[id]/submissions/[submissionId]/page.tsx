@@ -1,14 +1,17 @@
 import { notFound } from 'next/navigation'
 import { BackLink } from '@/components/back-link'
 import { getManagedHackathon, getRegistrations } from '@/app/(site)/events/_lib/hackathons/queries'
-import { unregisteredMembers } from '@/app/(site)/events/_lib/hackathons/submissions'
+import { managedSubmissionStatusLabel, registrationStatusLabel } from '@/app/(site)/events/_lib/hackathons/submission-presentation'
+import type { SubmittedMember } from '@/app/(site)/events/_lib/hackathons/submission-team'
 import { AnswerList } from '@/components/answer-fields'
 import { BuiltDuringEvent } from '@/components/built-during-event'
 import { ProjectVersionView } from '@/components/project-version-view'
 import { SectionCard } from '@/components/section-card'
 import { StatusPill } from '@/components/status-pill'
+import { formatEventRange } from '@/lib/dates'
 import { prisma } from '@/lib/db'
 import { requireUser } from '@/lib/guards'
+import { SubmissionTeamEditor } from '../../_components/submission-team-editor'
 
 export const metadata = { title: 'Submission' }
 
@@ -22,23 +25,34 @@ export default async function SubmissionPage({ params }: { params: Promise<{ id:
     include: { entries: { include: { projectVersion: true, assignments: { include: { judge: { select: { email: true, user: { select: { name: true } } } }, review: true } } } } },
   })
   if (!s) notFound()
-  // A team may submit with members who aren't registered (or not approved) - say so. The team as of its latest entry.
-  const team = (s.entries.toSorted((a, b) => b.submittedAt.getTime() - a.submittedAt.getTime())[0]?.teamSnapshot ?? []) as { userId: string; name: string }[]
-  const unregistered = unregisteredMembers({ team, registrations: await getRegistrations(h.id, team.map((m) => m.userId)) })
+  const registrations = await getRegistrations(h.id, s.entries.flatMap((entry) => (entry.teamSnapshot as SubmittedMember[]).map((m) => m.userId)))
+  const corrections = await prisma.projectActivity.findMany({
+    where: { projectId: s.projectId, program: 'hackathon', targetId: h.id, event: 'team_corrected' },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 20,
+    select: { id: true, createdAt: true, targetName: true, reason: true },
+  })
   return (
     <div className="space-y-8">
       <BackLink href={`/manage/hackathons/${h.id}/submissions`}>Submissions</BackLink>
-      {unregistered.length > 0 && <p role="status" className="rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm">Not registered for this hackathon: {unregistered.join(', ')}.</p>}
+      <p><StatusPill tone={s.status === 'active' ? 'success' : s.status === 'disqualified' ? 'danger' : 'neutral'}>{managedSubmissionStatusLabel(s.status)}</StatusPill></p>
       {h.stages.map((st) => {
         const e = s.entries.find((x) => x.stageId === st.id)
         if (!e) return null
+        const team = e.teamSnapshot as SubmittedMember[]
         const showScores = !!st.judgingClosedAt
         return (
-          <SectionCard key={st.id} title={`${st.name} - version ${e.projectVersion.number}`} description={`Team at submission: ${(e.teamSnapshot as { name: string }[]).map((m) => m.name).join(', ')}`} actions={e.advancedAt ? <StatusPill tone="success">Advanced</StatusPill> : undefined}>
+          <SectionCard key={st.id} title={`${st.name} - version ${e.projectVersion.number}`} actions={e.advancedAt ? <StatusPill tone="success">Advanced</StatusPill> : undefined}>
+            <div className="mb-6 space-y-3">
+              <h3 className="text-sm font-medium">Submitted team</h3>
+              <ul className="flex flex-wrap gap-3 text-sm">
+                {team.map((m) => <li key={m.userId} className="flex items-center gap-2">{m.name}<StatusPill tone={registrations.get(m.userId) === 'active' ? 'success' : 'warning'}>{registrationStatusLabel(registrations.get(m.userId))}</StatusPill></li>)}
+              </ul>
+              {s.status === 'active' && <SubmissionTeamEditor hackathonId={h.id} entryId={e.id} stageLabel={`${st.name} (${h.stages.indexOf(st) + 1})`} members={team} />}
+            </div>
             <div className="grid gap-10 lg:grid-cols-[1fr_320px]">
               <div className="min-w-0 space-y-8">
                 <ProjectVersionView version={e.projectVersion} />
-          <div className="mt-8"><BuiltDuringEvent preexisting={e.preexistingIdea} text={e.builtDuringEvent} /></div>
+                <div className="mt-8"><BuiltDuringEvent preexisting={e.preexistingIdea} text={e.builtDuringEvent} /></div>
                 <AnswerList fields={st.fields} answers={e.answers as Record<string, unknown>} />
               </div>
               <aside>
@@ -71,6 +85,14 @@ export default async function SubmissionPage({ params }: { params: Promise<{ id:
           </SectionCard>
         )
       })}
+      {corrections.length > 0 && <SectionCard title="Recent team corrections" description="Only organisers can see the correction reasons.">
+        <ul className="space-y-3 text-sm">
+          {corrections.map((c) => <li key={c.id}>
+            <p className="text-fg-muted">{c.targetName} · {formatEventRange(c.createdAt, null, h.timezone)}</p>
+            <p className="whitespace-pre-wrap">{c.reason}</p>
+          </li>)}
+        </ul>
+      </SectionCard>}
     </div>
   )
 }

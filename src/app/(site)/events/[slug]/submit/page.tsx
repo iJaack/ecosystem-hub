@@ -10,6 +10,7 @@ import { prisma } from '@/lib/db'
 import { requireUser } from '@/lib/guards'
 import { getMySubmissions, getPublicHackathon, getTeamRegistrations } from '../../_lib/hackathons/queries'
 import { advancedStageIds, pickOpenStage } from '../../_lib/hackathons/rules'
+import { registrationStatusLabel } from '../../_lib/hackathons/submission-presentation'
 import { teamIssues } from '../../_lib/hackathons/submissions'
 import { getPublicEvent } from '../../_lib/queries'
 import { SubmitForm } from './submit-form'
@@ -34,7 +35,7 @@ export default async function SubmitPage({ params, searchParams }: { params: Pro
   if (!event) notFound()
   const h = await getPublicHackathon(event.id, user.id)
   if (!h) notFound()
-  if (!h.joined) return <Notice slug={slug} title="Join first">Join the hackathon before you submit.</Notice>
+  if (!h.joined) return <Notice slug={slug} title={registrationStatusLabel(h.registration)}>{h.registration === 'pending' ? 'Wait for the organisers to approve your registration before submitting.' : h.registration === 'rejected' ? 'Your registration was not approved.' : 'Register for the hackathon before you submit.'}</Notice>
   const now = new Date()
   const [myProjects, mines, me] = await Promise.all([listMyProjects(user.id, TEAM_ROLES), getMySubmissions(h.id, user.id, true), prisma.user.findUnique({ where: { id: user.id }, select: { country: true } })])
   const eligibleMines = mines.filter((m) => m.status !== 'withdrawn')
@@ -81,7 +82,7 @@ export default async function SubmitPage({ params, searchParams }: { params: Pro
           submittedAtLabel={entry && mine?.status === 'active' ? formatEventRange(entry.submittedAt, null, h.timezone) : null}
           draftShared={!!sharedDraft}
           confirmation={selectedVersion && team ? { versionId: selectedVersion.id, updatedAt: selectedVersion.updatedAt.toISOString(), teamUserIds: team.team.map((m) => m.userId) } : null}
-          teamNames={team?.team.map((m) => m.name) ?? []}
+          teamNames={team?.team.map((m) => `${m.name} (${registrationStatusLabel(team.registrations.get(m.userId))})`) ?? []}
           projectLinks={selectedVersion ? [selectedVersion.websiteUrl, selectedVersion.videoUrl, ...selectedVersion.githubRepos, ...selectedVersion.demoLinks].filter((link): link is string => !!link) : []}
           canCreate={!only}
           tracks={h.tracks}
