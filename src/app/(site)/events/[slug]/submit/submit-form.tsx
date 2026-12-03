@@ -8,9 +8,10 @@ import { toast } from 'sonner'
 import { ProjectForm } from '@/app/(app)/projects/_components/project-form'
 import { buildAnswersSchema } from '@/app/(site)/events/_lib/hackathons/rules'
 import type { SubmissionConfirmation } from '@/app/(site)/events/_lib/hackathons/submission-confirmation'
-import { submitToStage } from '@/app/(site)/events/_lib/hackathons/submission-actions'
-import { checkTrackSelection, MAX_SUBMISSION_TRACKS } from '@/app/(site)/events/_lib/hackathons/submissions'
+import { saveHackathonDraft, submitToStage } from '@/app/(site)/events/_lib/hackathons/submission-actions'
+import { checkTrackSelection, MAX_SUBMISSION_TRACKS, submissionStatusLabel } from '@/app/(site)/events/_lib/hackathons/submissions'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
+import { ConfirmButton } from '@/components/confirm-button'
 import { ChipToggle } from '@/components/chip-toggle'
 import { MAX_SPONSOR_PRIZES } from '@/app/(site)/events/_lib/hackathons/sponsor-prizes'
 import { StatusPill } from '@/components/status-pill'
@@ -62,6 +63,9 @@ export function SubmitForm(props: {
   projectLinks: string[]
   hackathonId: string
   stageId: string
+  submissionStatus: string | null
+  submittedAtLabel: string | null
+  draftShared: boolean
   projects: ProjectOption[]
   /** Selected project (`?project=`); the page re-renders with its existing submission. */
   projectId: string
@@ -118,7 +122,7 @@ export function SubmitForm(props: {
           const tracks = checkTrackSelection(trackIds, props.tracks.map((t) => t.id), props.requireTrackSelection)
           if (!tracks.ok) return void toast.error(tracks.reason)
         }
-        if (!project || !props.confirmation) return
+        if (!project || !props.confirmation || props.submissionStatus === 'disqualified') return
         const parsed = buildAnswersSchema(props.fields).safeParse(answers)
         if (!parsed.success) {
           const issue = parsed.error.issues[0]
@@ -134,6 +138,10 @@ export function SubmitForm(props: {
         setPreview({ confirmation: props.confirmation, name: project.name, number: project.versionNumber, teamNames: props.teamNames, links: props.projectLinks })
       }}
     >
+      {project && <div role="status" className="rounded-lg border border-line p-4 text-sm">
+        <p className="font-medium text-fg-heading">{submissionStatusLabel(props.submissionStatus, props.submittedAtLabel)}</p>
+        {props.draftShared && <p className="mt-1 text-fg-muted">Shared with organisers only. Judges cannot see this draft.</p>}
+      </div>}
       <fieldset>
         <div className="mb-3 flex items-center justify-between gap-3">
           <legend className="text-lg">Project</legend>
@@ -231,7 +239,16 @@ export function SubmitForm(props: {
         </fieldset>
       )}
 
-      <div><Button ref={submitButton} type="submit" size="lg" disabled={pending || !props.confirmation || !!project?.missing.length}>{props.submittedVersion ? 'Update submission' : 'Submit project'}</Button></div>
+      <div className="flex flex-wrap items-center gap-3">
+        <Button ref={submitButton} type="submit" size="lg" disabled={pending || !props.confirmation || !!project?.missing.length || props.submissionStatus === 'disqualified'}>{props.submittedVersion ? 'Update submission' : 'Submit project'}</Button>
+        {project && !props.submissionStatus && !props.draftShared && (
+          <ConfirmButton destructive={false} disabled={pending} size="default"
+            message="Share this project's current version and team with the organisers? They can see later edits until you submit. This does not submit the project."
+            onConfirm={() => void run(() => saveHackathonDraft({ hackathonId: props.hackathonId, projectId }), 'Draft shared. Your project is not submitted.')}>
+            Share draft with organisers
+          </ConfirmButton>
+        )}
+      </div>
     </form>
     <Dialog open={!!preview} onOpenChange={(open) => { if (!open && !pending) setPreview(null) }}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto" onCloseAutoFocus={(event) => { event.preventDefault()

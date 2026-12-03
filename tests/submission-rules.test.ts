@@ -1,6 +1,6 @@
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
-import { canChooseTracks, canSubmitToStage, checkTrackSelection, MAX_SUBMISSION_TRACKS, teamIssues, unregisteredMembers } from '@/app/(site)/events/_lib/hackathons/submissions'
+import { canChooseTracks, canSubmitToStage, checkTrackSelection, MAX_SUBMISSION_TRACKS, submissionStatusLabel, teamIssues, unregisteredMembers } from '@/app/(site)/events/_lib/hackathons/submissions'
 
 test('only required hackathons with tracks reject an empty selection', () => {
   assert.deepEqual(checkTrackSelection([], ['track-a'], true), { ok: false, reason: 'Pick at least one track' })
@@ -102,4 +102,12 @@ test('teamIssues: team size and rejected members block, unregistered or pending 
 test('unregisteredMembers labels everyone without an active registration, for organisers', () => {
   const team = [{ userId: 'u1', name: 'Ada' }, { userId: 'u2', name: 'Bo' }, { userId: 'u3', name: 'Cy' }, { userId: 'u4', name: 'Di' }]
   assert.deepEqual(unregisteredMembers({ team, registrations: new Map([['u1', 'active'], ['u3', 'pending'], ['u4', 'rejected']]) }), ['Bo (not registered)', 'Cy (approval pending)', 'Di (rejected)'])
+})
+
+test('labels actual stage entry state, including withdrawal and disqualification', () => {
+  assert.equal(submissionStatusLabel(null, null), 'Draft, not submitted to this stage')
+  assert.equal(submissionStatusLabel('active', null), 'Draft, not submitted to this stage')
+  assert.equal(submissionStatusLabel('active', 'Thu, Dec 3, 2026, 11:00 AM CET'), 'Submitted on Thu, Dec 3, 2026, 11:00 AM CET')
+  assert.equal(submissionStatusLabel('withdrawn', 'prior timestamp'), 'Withdrawn, not submitted')
+  assert.equal(submissionStatusLabel('disqualified', 'prior timestamp'), 'Disqualified')
 })
