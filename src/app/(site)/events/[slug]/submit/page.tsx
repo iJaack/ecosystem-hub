@@ -10,9 +10,10 @@ import { prisma } from '@/lib/db'
 import { requireUser } from '@/lib/guards'
 import { getMySubmissions, getPublicHackathon, getTeamRegistrations, listPendingTeamInvites } from '../../_lib/hackathons/queries'
 import { advancedStageIds, pickOpenStage } from '../../_lib/hackathons/rules'
-import { teamIssues, teamRegistrationLabel } from '../../_lib/hackathons/submissions'
+import { teamIssues } from '../../_lib/hackathons/submissions'
 import { getPublicEvent } from '../../_lib/queries'
 import { SubmitForm } from './submit-form'
+import { TeamRegistration } from './team-registration'
 
 export const metadata: Metadata = { title: 'Submit', robots: { index: false } }
 
@@ -67,23 +68,7 @@ export default async function SubmitPage({ params, searchParams }: { params: Pro
       <p className="mt-2 text-fg-muted">Open until {formatEventRange(stage.closesAt, null, h.timezone)}. You can update your submission until then.</p>
       {stage.descriptionMd && <Markdown className="mt-6">{stage.descriptionMd}</Markdown>}
       <div className="mt-10 rounded-xl border border-line bg-surface-2 p-6 sm:p-8">
-        {team && (
-          <section aria-labelledby="team-registration-heading" className="mb-6 space-y-2">
-            <h2 id="team-registration-heading" className="text-base font-semibold">Team registration</h2>
-            <ul className="space-y-1 text-sm text-fg-body">
-              {team.team.map((member) => (
-                <li key={member.userId} className="break-words">
-                  {member.name}: {teamRegistrationLabel({ joined: true, status: team.registrations.get(member.userId) })}
-                </li>
-              ))}
-              {pendingInvites.map((invite) => (
-                <li key={invite.id} className="break-words">
-                  {invite.email}: {teamRegistrationLabel({ joined: false })}
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
+        {team && <TeamRegistration {...team} pendingInvites={pendingInvites} />}
         <SubmitForm
           key={projectId}
           submitPath={`/events/${slug}/submit`}
