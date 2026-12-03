@@ -126,9 +126,9 @@ export async function getTeamRegistrations(hackathonId: string, projectId: strin
 }
 
 /** The viewer's team submissions in this hackathon (via project membership, readers excluded), with entries and pinned versions. */
-export async function getMySubmissions(hackathonId: string, userId: string) {
+export async function getMySubmissions(hackathonId: string, userId: string, includeWithdrawn = false) {
   return prisma.submission.findMany({
-    where: { hackathonId, status: { not: 'withdrawn' }, project: { members: { some: { userId, role: { in: TEAM_ROLES } } } } },
+    where: { hackathonId, ...(includeWithdrawn ? {} : { status: { not: 'withdrawn' } }), project: { members: { some: { userId, role: { in: TEAM_ROLES } } } } },
     orderBy: { createdAt: 'asc' },
     include: {
       project: { include: { currentVersion: { select: { id: true, number: true, name: true } } } },
@@ -234,4 +234,31 @@ export async function getHackathonStats(hackathonId: string) {
     prisma.submission.findMany({ where: { hackathonId }, select: { status: true, createdAt: true, trackIds: true, entries: { select: { stageId: true, advancedAt: true, teamSnapshot: true } } } }),
   ])
   return { participants, submissions }
+}
+
+function sharedDraftWhere(hackathonId: string): Prisma.HackathonProjectWhereInput {
+  return { hackathonId, project: { archivedAt: null, currentVersionId: { not: null }, submissions: { none: { hackathonId, entries: { some: {} } } } } }
+}
+
+/** These reads are organiser-only: the caller must first check access with getManagedHackathon. */
+export async function listManagedDrafts(hackathonId: string, skip: number, take: number) {
+  const where = sharedDraftWhere(hackathonId)
+  const [drafts, total] = await prisma.$transaction([
+    prisma.hackathonProject.findMany({
+      where, skip, take, orderBy: [{ createdAt: 'desc' }, { projectId: 'asc' }],
+      select: { projectId: true, createdAt: true, project: { select: { currentVersion: { select: { name: true } } } } },
+    }),
+    prisma.hackathonProject.count({ where }),
+  ])
+  return { drafts, total }
+}
+
+export async function getManagedDraft(hackathonId: string, projectId: string) {
+  return prisma.hackathonProject.findFirst({
+    where: { ...sharedDraftWhere(hackathonId), projectId },
+    select: { project: { select: {
+      currentVersion: true,
+      members: { where: { role: { in: TEAM_ROLES } }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: { user: { select: { name: true } } } },
+    } } },
+  })
 }

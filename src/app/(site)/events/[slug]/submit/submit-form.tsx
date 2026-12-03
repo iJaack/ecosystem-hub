@@ -7,9 +7,10 @@ import { Plus } from 'lucide-react'
 import { toast } from 'sonner'
 import { ProjectForm } from '@/app/(app)/projects/_components/project-form'
 import { buildAnswersSchema } from '@/app/(site)/events/_lib/hackathons/rules'
-import type { SubmissionConfirmation } from '@/app/(site)/events/_lib/hackathons/submission-confirmation'
-import { submitToStage } from '@/app/(site)/events/_lib/hackathons/submission-actions'
+import { submissionStatusLabel, type SubmissionConfirmation } from '@/app/(site)/events/_lib/hackathons/submission-confirmation'
+import { saveHackathonDraft, submitToStage } from '@/app/(site)/events/_lib/hackathons/submission-actions'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
+import { ConfirmButton } from '@/components/confirm-button'
 import { ChipToggle } from '@/components/chip-toggle'
 import { StatusPill } from '@/components/status-pill'
 import { AnswerFields, type AnswerField, type Answers } from '@/components/answer-fields'
@@ -55,6 +56,9 @@ function NewProjectDialog({ onCreated, primary, countries, defaultCountry }: { o
 export function SubmitForm(props: {
   submitPath: string
   hackathonName: string
+  submissionStatus: string | null
+  submittedAtLabel: string | null
+  draftShared: boolean
   confirmation: SubmissionConfirmation | null
   teamNames: string[]
   projectLinks: string[]
@@ -85,6 +89,7 @@ export function SubmitForm(props: {
   const [preexistingIdea, setPreexisting] = useState(props.initialPreexisting)
   const [builtDuringEvent, setBuilt] = useState(props.initialBuilt)
   const { pending, run } = useActionToast()
+  const statusLabel = submissionStatusLabel(props.submissionStatus, props.submittedAtLabel)
   const project = props.projects.find((p) => p.id === projectId)
   const submitButton = useRef<HTMLButtonElement>(null)
   const [preview, setPreview] = useState<{ confirmation: SubmissionConfirmation; name: string; number: number; teamNames: string[]; links: string[] } | null>(null)
@@ -125,6 +130,10 @@ export function SubmitForm(props: {
         setPreview({ confirmation: props.confirmation, name: project.name, number: project.versionNumber, teamNames: props.teamNames, links: props.projectLinks })
       }}
     >
+      {project && <div role="status" className="rounded-lg border border-line p-4 text-sm">
+        <p className="font-medium text-fg-heading">{statusLabel}</p>
+        {props.draftShared && <p className="mt-1 text-fg-muted">Shared with organisers only. Judges cannot see this draft.</p>}
+      </div>}
       <fieldset>
         <div className="mb-3 flex items-center justify-between gap-3">
           <legend className="text-lg">Project</legend>
@@ -206,7 +215,15 @@ export function SubmitForm(props: {
         </fieldset>
       )}
 
-      <div><Button ref={submitButton} type="submit" size="lg" disabled={pending || !props.confirmation || !!project?.missing.length}>{props.submittedVersion ? 'Update submission' : 'Submit project'}</Button></div>
+      <div className="flex flex-wrap items-center gap-3"><Button ref={submitButton} type="submit" size="lg" disabled={pending || !props.confirmation || !!project?.missing.length || props.submissionStatus === 'disqualified'}>{props.submittedVersion ? 'Update submission' : 'Submit project'}</Button>
+        {project && !props.submissionStatus && !props.draftShared && (
+          <ConfirmButton destructive={false} disabled={pending} size="default"
+            message="Share this project's current version and team with the organisers? They can see later edits until you submit. This does not submit the project."
+            onConfirm={() => void run(() => saveHackathonDraft({ hackathonId: props.hackathonId, projectId }), 'Draft shared. Your project is not submitted.')}>
+            Share draft with organisers
+          </ConfirmButton>
+        )}
+      </div>
     </form>
     <Dialog open={!!preview} onOpenChange={(open) => { if (!open && !pending) setPreview(null) }}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto" onCloseAutoFocus={(event) => { event.preventDefault()

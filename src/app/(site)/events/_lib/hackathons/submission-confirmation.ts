@@ -6,3 +6,10 @@ export function matchesSubmissionConfirmation(current: { id: string; updatedAt: 
   return current.id === confirmation.versionId && current.updatedAt.toISOString() === confirmation.updatedAt
     && teamUserIds.length === confirmed.size && teamUserIds.every((id) => confirmed.has(id))
 }
+
+/** References a stage entry, not whether the project itself has a sealed version. */
+export function submissionStatusLabel(status: string | null, submittedAtLabel: string | null): string {
+  if (status === 'withdrawn') return 'Withdrawn, not submitted'
+  if (status === 'disqualified') return 'Disqualified'
+  return status === 'active' && submittedAtLabel ? `Submitted on ${submittedAtLabel}` : 'Draft, not submitted to this stage'
+}

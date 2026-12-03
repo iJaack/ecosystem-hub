@@ -145,3 +145,41 @@ export const withdrawSubmission = action({ schema: z.object({ submissionId: z.st
   revalidatePath(`/events/${s.hackathon.event.slug}`, 'layout')
   return null
 })
+
+/** Sharing is explicit. No stage entry is created and no project version is sealed. */
+export const saveHackathonDraft = action({
+  schema: z.object({ hackathonId: z.string().min(1), projectId: z.string().min(1) }),
+  permission: 'user',
+}, async ({ hackathonId, projectId }, user) => {
+  const shared = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM projects WHERE id = ${projectId} FOR UPDATE`
+    await tx.$queryRaw`SELECT id FROM project_members WHERE "projectId" = ${projectId} AND "userId" = ${user.id} FOR UPDATE`
+    const member = await tx.projectMember.findUnique({
+      where: { projectId_userId: { projectId, userId: user.id } },
+      include: { project: { select: { archivedAt: true, currentVersionId: true } } },
+    })
+    if (!member || !canEditProject(member.role) || member.project.archivedAt) throw new ForbiddenError('Only the project owner and writers can share a hackathon draft')
+    if (!member.project.currentVersionId) throw new ActionError('Save your project before sharing it')
+    const participant = await tx.participant.findUnique({
+      where: { hackathonId_userId: { hackathonId, userId: user.id } },
+      include: { hackathon: { select: { status: true, event: { select: { name: true, slug: true } } } } },
+    })
+    if (participant?.status !== 'active' || participant.hackathon.status !== 'published') throw new ActionError('Register for this hackathon first')
+    const submitted = await tx.stageEntry.findFirst({ where: { submission: { hackathonId, projectId } }, select: { id: true } })
+    if (submitted) throw new ActionError('This project has already been submitted to the hackathon')
+    const { count } = await tx.hackathonProject.createMany({ data: { hackathonId, projectId }, skipDuplicates: true })
+    if (!count) return null
+    await recordProjectActivity(tx, [{
+      projectId, versionId: member.project.currentVersionId, program: 'hackathon', targetId: hackathonId,
+      targetName: participant.hackathon.event.name, event: 'draft_shared', actorId: user.id,
+    }])
+    return participant.hackathon.event.slug
+  })
+  if (shared) {
+    await recordAudit({ actorId: user.id, action: 'hackathon.draft.share', entityType: 'Project', entityId: projectId, after: { hackathonId } })
+    revalidatePath(`/events/${shared}`, 'layout')
+    revalidatePath('/projects', 'layout')
+    revalidatePath(`/manage/hackathons/${hackathonId}`, 'layout')
+  }
+  return null
+})

@@ -36,26 +36,28 @@ export default async function SubmitPage({ params, searchParams }: { params: Pro
   if (!h) notFound()
   if (!h.joined) return <Notice slug={slug} title="Join first">Join the hackathon before you submit.</Notice>
   const now = new Date()
-  const [myProjects, mines, me] = await Promise.all([listMyProjects(user.id, TEAM_ROLES), getMySubmissions(h.id, user.id), prisma.user.findUnique({ where: { id: user.id }, select: { country: true } })])
-  const idx = pickOpenStage(h.stages, now, advancedStageIds(mines))
+  const [myProjects, mines, me] = await Promise.all([listMyProjects(user.id, TEAM_ROLES), getMySubmissions(h.id, user.id, true), prisma.user.findUnique({ where: { id: user.id }, select: { country: true } })])
+  const eligibleMines = mines.filter((m) => m.status !== 'withdrawn')
+  const idx = pickOpenStage(h.stages, now, advancedStageIds(eligibleMines))
   const stage = h.stages[idx]
   if (!stage) return <Notice slug={slug} title="No stage is open">Submissions open with the next stage - see the timeline.</Notice>
   // Which of my projects may be picked: later "advanced only" stages only advanced teams; one submission per person unless multiple are allowed.
-  const advanced = idx > 0 && stage.advancedOnly ? mines.filter((m) => m.entries.find((e) => e.stageId === h.stages[idx - 1]!.id)?.advancedAt) : null
+  const advanced = idx > 0 && stage.advancedOnly ? eligibleMines.filter((m) => m.entries.find((e) => e.stageId === h.stages[idx - 1]!.id)?.advancedAt) : null
   if (advanced && !advanced.length) {
     return <Notice slug={slug} title={`${stage.name} is for advanced teams`}>Only teams the organisers advanced from {h.stages[idx - 1]!.name} can submit to this stage.</Notice>
   }
-  const only = advanced ?? (!h.allowMultipleSubmissions && mines.length ? mines.slice(0, 1) : null)
+  const only = advanced ?? (!h.allowMultipleSubmissions && eligibleMines.length ? eligibleMines.slice(0, 1) : null)
   // Version of each project already submitted to this stage; submitted projects first.
-  const submittedTo = (id: string) => mines.find((m) => m.projectId === id)?.entries.find((e) => e.stageId === stage.id)?.projectVersion.number ?? null
+  const submittedTo = (id: string) => mines.find((m) => m.projectId === id && m.status === 'active')?.entries.find((e) => e.stageId === stage.id)?.projectVersion.number ?? null
   const projects = (only ? myProjects.filter((p) => only.some((m) => m.projectId === p.id)) : myProjects).toSorted((a, b) => Number(!!submittedTo(b.id)) - Number(!!submittedTo(a.id)))
   const projectId = projects.find((p) => p.id === picked)?.id ?? projects[0]?.id ?? ''
   const selectedVersion = projects.find((p) => p.id === projectId)?.currentVersion
   const mine = mines.find((m) => m.projectId === projectId)
   const entry = mine?.entries.find((e) => e.stageId === stage.id)
-  const [fields, team] = await Promise.all([
+  const [fields, team, sharedDraft] = await Promise.all([
     prisma.formField.findMany({ where: { stageId: stage.id }, orderBy: { order: 'asc' } }),
     projectId ? getTeamRegistrations(h.id, projectId) : null,
+    projectId && !mine ? prisma.hackathonProject.findUnique({ where: { hackathonId_projectId: { hackathonId: h.id, projectId } }, select: { projectId: true } }) : null,
   ])
   // Told up front, with names - not as an error after the whole form is filled in.
   const issues = team ? teamIssues({ ...team, teamSizeMin: h.teamSizeMin, teamSizeMax: h.teamSizeMax }) : { blockers: [], warnings: [] }
@@ -75,6 +77,9 @@ export default async function SubmitPage({ params, searchParams }: { params: Pro
           projects={projects.map((p) => ({ id: p.id, slug: p.slug, name: p.currentVersion?.name ?? '', tagline: p.currentVersion?.shortDescription ?? '', imageUrl: p.currentVersion?.logoUrl ?? p.currentVersion?.coverUrl ?? null, maturity: p.currentVersion?.maturity ?? null, versionNumber: p.currentVersion?.number ?? 0, sealed: !!p.currentVersion?.sealedAt, members: p._count.members, submittedVersion: submittedTo(p.id), missing: p.currentVersion ? missingForSubmission(p.currentVersion) : [] }))}
           projectId={projectId}
           hackathonName={event.name}
+          submissionStatus={mine?.status ?? null}
+          submittedAtLabel={entry && mine?.status === 'active' ? formatEventRange(entry.submittedAt, null, h.timezone) : null}
+          draftShared={!!sharedDraft}
           confirmation={selectedVersion && team ? { versionId: selectedVersion.id, updatedAt: selectedVersion.updatedAt.toISOString(), teamUserIds: team.team.map((m) => m.userId) } : null}
           teamNames={team?.team.map((m) => m.name) ?? []}
           projectLinks={selectedVersion ? [selectedVersion.websiteUrl, selectedVersion.videoUrl, ...selectedVersion.githubRepos, ...selectedVersion.demoLinks].filter((link): link is string => !!link) : []}
@@ -88,7 +93,7 @@ export default async function SubmitPage({ params, searchParams }: { params: Pro
           initialAnswers={(entry?.answers as Record<string, unknown>) ?? {}}
           initialPreexisting={entry?.preexistingIdea ?? false}
           initialBuilt={entry?.builtDuringEvent ?? ''}
-          submittedVersion={entry?.projectVersion.number ?? null}
+          submittedVersion={mine?.status === 'active' ? entry?.projectVersion.number ?? null : null}
           countries={COUNTRIES}
           defaultCountry={me?.country ?? null}
         />
