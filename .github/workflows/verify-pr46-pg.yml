@@ -1,0 +1,106 @@
+name: PR 46 native PostgreSQL verification
+on:
+  push:
+    branches: [verify-pr46-pg-d3a0e8c]
+permissions:
+  contents: read
+jobs:
+  native-postgres:
+    if: github.repository == 'iJaack/ecosystem-hub' && github.ref == 'refs/heads/verify-pr46-pg-d3a0e8c'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      CANDIDATE: d3a0e8cf9d09f0cf2b58267dd156a2379b4e8260
+      BASE: b502efb5d778725b884a80e045e62d7d1261c3eb
+      CANDIDATE_TREE: 507a0db2b6987fbead2cee2dc37c257297d8f1e1
+      LOCK_BLOB: 140844770871535266ef74ac4fe5b7efe01a4c2d
+      PG_IMAGE: docker.io/library/postgres@sha256:e742a2668255221388004f3a42b6150a2103f5054ab3a4a93ae9e4f01e551c35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          path: harness
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: d3a0e8cf9d09f0cf2b58267dd156a2379b4e8260
+          path: candidate
+          persist-credentials: false
+      - name: Verify immutable payload and migration layout
+        shell: bash
+        run: |
+          test "$(git -C harness rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C harness cat-file -p HEAD | sed -n 's/^parent //p')" = "$BASE"
+          test "$(git -C candidate rev-parse HEAD)" = "$CANDIDATE"
+          test "$(git -C candidate cat-file -p HEAD | sed -n 's/^parent //p')" = "$BASE"
+          test "$(git -C candidate rev-parse HEAD^{tree})" = "$CANDIDATE_TREE"
+          test "$(git -C candidate rev-parse HEAD:pnpm-lock.yaml)" = "$LOCK_BLOB"
+          test ! -e candidate/.env
+          test ! -e candidate/.env.local
+          printf 'Harness %s\nCandidate %s\nBase %s\nTree %s\nLock blob %s\n' "$GITHUB_SHA" "$CANDIDATE" "$BASE" "$CANDIDATE_TREE" "$LOCK_BLOB" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: candidate/package.json
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: candidate/.node-version
+      - name: Frozen install on candidate
+        working-directory: candidate
+        run: pnpm install --frozen-lockfile
+      - name: Start isolated PostgreSQL fixture and verify empty database
+        shell: bash
+        run: |
+          name="pr46-pg-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          echo "PG_CONTAINER=$name" >> "$GITHUB_ENV"
+          docker run --detach --name "$name" --label "pr46.run=$name" \
+            --publish 127.0.0.1::5432 --tmpfs /var/lib/postgresql:rw,size=512m \
+            --env POSTGRES_DB=pr46_fixture --env POSTGRES_USER=pr46_fixture \
+            --env POSTGRES_PASSWORD=fixture_only_password "$PG_IMAGE"
+          port="$(docker port "$name" 5432/tcp | sed -n 's/^127\.0\.0\.1://p')"
+          [[ "$port" =~ ^[0-9]+$ ]]
+          for attempt in {1..30}; do
+            if docker exec "$name" pg_isready -h 127.0.0.1 -U pr46_fixture -d pr46_fixture; then break; fi
+            sleep 1
+          done
+          profile=(docker exec -i "$name" psql -X -v ON_ERROR_STOP=1 -U pr46_fixture -d pr46_fixture)
+          test "$("${profile[@]}" -Atc "SELECT count(*) FROM pg_tables WHERE schemaname='public'")" = 0
+          test "$("${profile[@]}" -Atc 'SHOW server_version' | cut -d' ' -f1)" = 18.7
+          docker inspect --format 'PostgreSQL image={{.Config.Image}} imageID={{.Image}} mounts={{json .Mounts}}' "$name"
+          if "${profile[@]}" < harness/.github/verification/pr46-draft-smoke.sql > "$RUNNER_TEMP/pr46-negative.log" 2>&1; then
+            echo 'Smoke unexpectedly passed on an empty schema' >&2
+            exit 1
+          fi
+          grep -F 'Draft project lookup index missing' "$RUNNER_TEMP/pr46-negative.log"
+          echo "DATABASE_URL=postgresql://pr46_fixture:fixture_only_password@127.0.0.1:$port/pr46_fixture?schema=public" >> "$GITHUB_ENV"
+      - name: Apply exact checked-in migration chain
+        working-directory: candidate
+        run: pnpm exec prisma migrate deploy
+      - name: Verify exact migration ledger and draft constraints
+        shell: bash
+        run: |
+          profile=(docker exec -i "$PG_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U pr46_fixture -d pr46_fixture)
+          export LC_ALL=C
+          manifest="$RUNNER_TEMP/pr46-expected.tsv"
+          : > "$manifest"
+          for migration in candidate/prisma/migrations/*/migration.sql; do
+            name="$(basename "$(dirname "$migration")")"
+            checksum="$(sha256sum "$migration" | cut -d' ' -f1)"
+            printf '%s\t%s\n' "$name" "$checksum" >> "$manifest"
+          done
+          test "$(wc -l < "$manifest")" -eq 19
+          test "$(tail -1 "$manifest" | cut -f1)" = 20261207163123_hackathon_drafts
+          "${profile[@]}" -At -F $'\t' -c 'SELECT migration_name, checksum FROM public._prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL AND applied_steps_count = 1 ORDER BY started_at, migration_name' > "$RUNNER_TEMP/pr46-actual.tsv"
+          test "$("${profile[@]}" -Atc 'SELECT count(*) FROM public._prisma_migrations')" = 19
+          diff -u "$manifest" "$RUNNER_TEMP/pr46-actual.tsv"
+          cat "$manifest"
+          "${profile[@]}" < harness/.github/verification/pr46-draft-smoke.sql
+          test "$("${profile[@]}" -Atc 'SELECT count(*) FROM users')" = 0
+          echo 'Verified 19 finished ledger rows in order with exact SHA-256 checksums. Verified draft index, timestamp, duplicate and orphan rejection, both delete cascades, and no submission side effect. Fixture writes rolled back.' | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Remove fixture and verify teardown
+        if: always()
+        shell: bash
+        run: |
+          name="pr46-pg-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          ids="$(docker ps -aq --filter "label=pr46.run=$name")"
+          if [[ -n "$ids" ]]; then docker rm -fv "$name"; fi
+          test -z "$(docker ps -aq --filter "label=pr46.run=$name")"
+          echo 'Fixture container absent after teardown. PostgreSQL data stored on container tmpfs.' | tee -a "$GITHUB_STEP_SUMMARY"
