@@ -13,6 +13,7 @@ import { brandedShell, button, CELL, esc, PARA } from '@/lib/email-template'
 import { sendMail } from '@/lib/mailer'
 import { assignRandom, entryTracks, isConflicted, judgeEligibility, weightedTotal, type Pair } from './judging'
 import { activeAward, convertLegacyPublication, lockAwardPublication } from './award-publication-store'
+import { prizesChangingPublication } from './award-publication'
 import { assertManage } from './manage'
 import { judgingOpen, prizePlaces } from './rules'
 import { lockStageScores } from './score-scale-store'
@@ -261,7 +262,7 @@ export const setResultsPublished = action({ schema: z.object({ hackathonId: id, 
     await convertLegacyPublication(tx, hackathonId)
     const prizes = await tx.hackathonPrize.findMany({ where: { hackathonId }, select: { id: true, publishedAt: true, awards: { where: activeAward, take: 1, select: { id: true } } } })
     if (published && !prizes.some((p) => p.awards.length)) throw new ActionError('Award at least one prize first')
-    const changed = prizes.filter((p) => published ? !p.publishedAt && p.awards.length > 0 : !!p.publishedAt)
+    const changed = prizesChangingPublication(prizes, published)
     const publishedAt = published ? new Date() : null
     await tx.hackathonPrize.updateMany({ where: { hackathonId, id: { in: changed.map((p) => p.id) } }, data: { publishedAt } })
     return { before: changed.map(({ id, publishedAt }) => ({ id, publishedAt })), after: changed.map(({ id }) => ({ id, publishedAt })) }

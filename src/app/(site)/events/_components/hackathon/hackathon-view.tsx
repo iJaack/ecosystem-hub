@@ -148,7 +148,7 @@ export function HackathonView({ event, h, signedIn, mine, share, manage }: { eve
           <section id="results">
             <SectionHeading title={<>Winners<Dot /></>}>Winners are announced as each prize is published.</SectionHeading>
             <ul className="grid border-t border-line sm:grid-cols-2 lg:grid-cols-3">
-              {h.prizes.filter((p) => !p.publishedAt).map((p) => (
+              {listed.filter((p) => !p.publishedAt).map((p) => (
                 <li key={p.id} className="border-b border-line px-6 py-8">
                   <p className="meta">{p.title}{p.trackId ? ` - ${h.tracks.find((t) => t.id === p.trackId)?.name}` : ''}</p>
                   <p className="mt-3 text-fg-muted">Winner to be announced</p>

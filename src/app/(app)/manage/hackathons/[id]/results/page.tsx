@@ -58,8 +58,8 @@ export default async function ResultsPage({ params }: { params: Promise<{ id: st
         </p>
         <div className="flex flex-wrap gap-2">
           <Button asChild variant="outline"><a href={`/manage/hackathons/${h.id}/export.csv`}><Download aria-hidden /> Export CSV</a></Button>
-          <PublishResultsButton hackathonId={h.id} published disabled={!prizes.some((p) => p.hasWinner && !p.visibleAt)} />
-          <PublishResultsButton hackathonId={h.id} published={false} disabled={!h.resultsPublishedAt && !prizes.some((p) => p.publishedAt)} />
+          <PublishResultsButton hackathonId={h.id} action="publish" disabled={!prizes.some((p) => p.hasWinner && !p.visibleAt)} />
+          <PublishResultsButton hackathonId={h.id} action="hide" disabled={!h.resultsPublishedAt && !prizes.some((p) => p.publishedAt)} />
         </div>
       </div>
       {h.prizes.length === 0 ? (
@@ -81,7 +81,7 @@ export default async function ResultsPage({ params }: { params: Promise<{ id: st
                     <AwardSelect key={place} hackathonId={h.id} prizeId={p.id} placement={place} label={p.placementTo ? placeTitle(place) : undefined} value={p.awards.find((a) => a.placement === place)?.submissionId ?? null} options={withCurrent(options(p.trackId), p.awards.find((a) => a.placement === place)?.submissionId)} />
                   ))}
                   <p className="text-xs text-fg-muted">{p.visibleAt ? `Published: ${formatEventRange(p.visibleAt, null, h.timezone)}` : 'Winner to be announced'}</p>
-                  <PublishPrizeButton hackathonId={h.id} prizeId={p.id} published={!!(p.publishedAt || p.visibleAt)} hasWinner={p.hasWinner} />
+                  <PublishPrizeButton hackathonId={h.id} prizeId={p.id} prizeTitle={p.title} published={!!(p.publishedAt || p.visibleAt)} hasWinner={p.hasWinner} />
                 </div>
               </li>
             ))}
