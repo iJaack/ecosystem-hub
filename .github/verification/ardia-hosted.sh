@@ -7,7 +7,9 @@ unit="ardia-fixture-$1-$2.service"
 base="/mnt/${unit%.service}"
 store="$base/store"
 image="$base/store.img"
-bytes=$((2500000000 / 4096 * 4096))
+# Leave 1 MiB for the host filesystem's allocation metadata, verified below.
+store_cap=2500000000
+bytes=$(((store_cap - 1048576) / 4096 * 4096))
 clean() {
   [[ ! -L "$base" && ! -L "$store" && ! -L "$image" ]] || return 1
   systemctl stop "$unit" >/dev/null 2>&1 || :
@@ -34,11 +36,16 @@ trap finish EXIT
 trap 'exit 130' INT TERM
 mkdir -m 0711 "$store"
 fallocate -l "$bytes" "$image"
-printf 'backing expected=%s logical=%s allocated=%s\n' "$bytes" "$(stat -c %s "$image")" "$(($(stat -c %b "$image") * 512))"
-[[ $(stat -c %s "$image") == "$bytes" && $(($(stat -c %b "$image") * 512)) == "$bytes" ]]
+verify_backing() {
+  local logical allocated
+  logical=$(stat -c %s "$image")
+  allocated=$(($(stat -c %b "$image") * 512))
+  printf 'backing expected=%s logical=%s allocated=%s store_cap=%s\n' "$bytes" "$logical" "$allocated" "$store_cap"
+  [[ "$logical" == "$bytes" && "$allocated" -ge "$logical" && "$allocated" -le "$store_cap" ]]
+}
+verify_backing
 mkfs.ext4 -F -q -m 0 -E nodiscard "$image"
-printf 'post_format_allocated=%s\n' "$(($(stat -c %b "$image") * 512))"
-[[ $(($(stat -c %b "$image") * 512)) == "$bytes" ]]
+verify_backing
 mount -o loop,nodev,nosuid "$image" "$store"
 options=$(findmnt -rn -o OPTIONS --mountpoint "$store")
 [[ ,$options, == *,nodev,* && ,$options, == *,nosuid,* ]]
