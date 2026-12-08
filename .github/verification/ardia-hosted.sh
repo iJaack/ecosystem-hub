@@ -88,6 +88,21 @@ systemd-run --quiet --wait --unit="$unit" \
   -p "StandardOutput=file:$store/control/probe.log" -p 'StandardError=inherit' \
   /usr/bin/python3 -IB "$store/control/probe.py" "$store" || rc=$?
 printf 'service_client_exit=%s\n' "$rc"
+if (( rc == 226 )); then
+  journalctl --unit="$unit" --no-pager -o cat -n 16 | python3 -c '
+import re, sys
+for line in sys.stdin:
+    if "mount namespacing" not in line and "mount namespace" not in line:
+        continue
+    for label, token in (("shared-memory", "/dev/shm"), ("system-runtime", "/run"),
+                         ("temporary-store", "/tmp"), ("store", "/mnt/ardia-fixture")):
+        if token in line:
+            print("namespace_failed_path=" + label)
+    for key in ("Permission denied", "Operation not permitted", "No such file or directory", "Invalid argument", "Not a directory"):
+        if key in line:
+            print("namespace_failed_reason=" + key)
+' || :
+fi
 for marker in NETWORK_PASS OFFSTORE_DENIED CONTROL_PASS PACKAGE_LAUNCH RENDER_PASS STARTUP_DENIED PIPE_CLOSED DOM_TIMEOUT; do
   if grep -Fqx -m1 "$marker" "$store/control/probe.log"; then printf '%s\n' "$marker"; fi
 done
