@@ -1,0 +1,29 @@
+name: Ardia signed-out capability
+on:
+  push:
+    branches: [verify-pr46-ardia-signed-out]
+permissions:
+  contents: read
+jobs:
+  offline:
+    if: github.repository == 'iJaack/ecosystem-hub' && github.ref == 'refs/heads/verify-pr46-ardia-signed-out'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Fetch only the two pinned harness files
+        shell: bash
+        run: |
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+          mkdir -m 700 "$RUNNER_TEMP/ardia-harness"
+          for file in ardia-hosted.sh ardia-probe.py; do
+            curl -q --proto '=https' --fail --silent --show-error --max-time 20 --max-filesize 32768 \
+              "https://raw.githubusercontent.com/iJaack/ecosystem-hub/$GITHUB_SHA/.github/verification/$file" \
+              -o "$RUNNER_TEMP/ardia-harness/$file"
+          done
+      - name: Run bounded offline capability probe
+        run: sudo /bin/bash "$RUNNER_TEMP/ardia-harness/ardia-hosted.sh" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+      - name: Retry exact cleanup on failure or cancellation
+        if: always()
+        run: |
+          script="$RUNNER_TEMP/ardia-harness/ardia-hosted.sh"
+          if [[ -s "$script" ]]; then sudo /bin/bash "$script" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" cleanup; fi
