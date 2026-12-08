@@ -1,5 +1,6 @@
 #!/bin/bash
-set -euo pipefail
+set -Eeuo pipefail
+trap 'printf "controller_failure line=%s rc=%s\n" "$LINENO" "$?" >&2' ERR
 umask 077
 [[ "$1" =~ ^[0-9]{1,20}$ && "$2" =~ ^[0-9]{1,5}$ ]]
 unit="ardia-fixture-$1-$2.service"
@@ -33,8 +34,10 @@ trap finish EXIT
 trap 'exit 130' INT TERM
 mkdir -m 0711 "$store"
 fallocate -l "$bytes" "$image"
+printf 'backing expected=%s logical=%s allocated=%s\n' "$bytes" "$(stat -c %s "$image")" "$(($(stat -c %b "$image") * 512))"
 [[ $(stat -c %s "$image") == "$bytes" && $(($(stat -c %b "$image") * 512)) == "$bytes" ]]
 mkfs.ext4 -F -q -m 0 -E nodiscard "$image"
+printf 'post_format_allocated=%s\n' "$(($(stat -c %b "$image") * 512))"
 [[ $(($(stat -c %b "$image") * 512)) == "$bytes" ]]
 mount -o loop,nodev,nosuid "$image" "$store"
 options=$(findmnt -rn -o OPTIONS --mountpoint "$store")
