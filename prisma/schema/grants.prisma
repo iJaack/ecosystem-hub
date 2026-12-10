@@ -29,6 +29,8 @@ model GrantApplication {
   status           GrantStatus     @default(DRAFT)
   answers          Json
   submittedAt      DateTime?
+  /// Staff-only mark for the current submission.
+  shortlistedAt    DateTime?
   createdAt        DateTime        @default(now())
   updatedAt        DateTime        @updatedAt
   milestones       GrantMilestone[]

@@ -36,6 +36,7 @@ const caseSelect = {
 // Staff-only on top of the applicant's view: reviewer names, internal notes and the current team. Never use for the applicant.
 const staffCaseSelect = {
   ...caseSelect,
+  shortlistedAt: true,
   project: { select: { ...listSelect.project.select, members: { select: { role: true, user: { select: { id: true, name: true } } } } } },
   decisions: { ...caseSelect.decisions, select: { ...decisionSelect, internalNote: true, reviewer: reviewerSelect } },
   milestones: { ...caseSelect.milestones, select: { ...milestoneSelect, deliveries: { orderBy: [...historyOrder], select: { ...deliverySelect, internalNote: true, reviewer: reviewerSelect } } } },
@@ -207,6 +208,7 @@ export async function getReviewGrant(id: string) {
   // Revised or withdrawn answers are not published to reviewers by a draft save.
   return {
     ...grantCase(row, row.status !== 'CHANGES_REQUESTED' && row.status !== 'WITHDRAWN'),
+    shortlistedAt: row.shortlistedAt,
     submittedProject,
     earlier: earlier.map(({ decisions, ...application }) => ({ ...application, latestDecision: decisions[0] ?? null })),
     team: row.project.members

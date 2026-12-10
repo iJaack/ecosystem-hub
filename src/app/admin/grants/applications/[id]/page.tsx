@@ -18,7 +18,7 @@ import { Button } from '@/components/ui/button'
 import { formatUtc } from '@/lib/dates'
 import { prisma } from '@/lib/db'
 import { requirePermission } from '@/lib/guards'
-import { fromParam, withFrom } from '@/lib/params'
+import { fromParam } from '@/lib/params'
 
 export const metadata: Metadata = { title: 'Review grant application' }
 
@@ -38,9 +38,7 @@ export default async function StaffGrantPage({ params, searchParams }: {
   const next = canAct && grant.submittedAt && latestDecision?.outcome === grant.status
     ? await getNextReviewGrant({ id, submittedAt: grant.submittedAt, reviewerId: reviewer.id, ...context })
     : null
-  const nextHref = next && withFrom(`/admin/grants/applications/${next.id}`, {
-    status: context.status, q: context.q, page: context.page > 1 ? String(context.page) : undefined,
-  })
+  const nextHref = next && `/admin/grants/applications/${next.id}${backQuery ? `?from=${encodeURIComponent(backQuery)}` : ''}`
   const reviewAt = canAct && canReviewGrant(grant.status) ? grant.submittedAt : null
 
   return (
@@ -51,7 +49,7 @@ export default async function StaffGrantPage({ params, searchParams }: {
       </PageHeader>
       <div className="mb-5 space-y-3 empty:hidden">
         {grant.submittedAt && <p className="text-sm text-fg-muted">Submitted <time dateTime={grant.submittedAt.toISOString()}>{formatUtc(grant.submittedAt)}</time></p>}
-        {reviewAt && <GrantDecisionButtons id={grant.id} submittedAt={reviewAt.toISOString()} />}
+        {reviewAt && <GrantDecisionButtons id={grant.id} submittedAt={reviewAt.toISOString()} shortlistedAt={grant.shortlistedAt?.toISOString() ?? null} />}
         {nextHref && <Button asChild><Link href={nextHref}>Next application to review <ArrowRight aria-hidden /></Link></Button>}
         {!canAct && <p className="text-fg-muted">{grant.applicantId === reviewer.id ? 'You cannot review your own application.' : 'You cannot review a grant for a project you belong to.'}</p>}
       </div>

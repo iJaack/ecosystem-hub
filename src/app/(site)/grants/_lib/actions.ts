@@ -3,8 +3,8 @@
 import { revalidatePath } from 'next/cache'
 import { action } from '@/lib/action'
 import { requireFlag } from '@/lib/flag-store'
-import { decideGrantSchema, grantIdSchema, grantProjectMilestoneSchema, reviewDeliverySchema, saveGrantDraftSchema } from './schemas'
-import { writeGrantDecision, writeGrantProjectMilestone, writeGrantDeliveryReview, writeGrantDraft, writeGrantSubmission, writeGrantVersionUpdate, writeGrantWithdrawal } from './store'
+import { decideGrantSchema, grantIdSchema, grantProjectMilestoneSchema, grantShortlistSchema, reviewDeliverySchema, saveGrantDraftSchema } from './schemas'
+import { writeGrantDecision, writeGrantProjectMilestone, writeGrantDeliveryReview, writeGrantDraft, writeGrantShortlist, writeGrantSubmission, writeGrantVersionUpdate, writeGrantWithdrawal } from './store'
 
 function refresh(result: { id: string }) {
   revalidatePath('/grants/applications')
@@ -44,6 +44,13 @@ export const withdrawGrant = action({ schema: grantIdSchema, permission: 'user' 
 export const decideGrant = action({ schema: decideGrantSchema, permission: 'grants.review' }, async (input, user) => {
   await requireFlag('grants')
   return refresh(await writeGrantDecision(input, user.id))
+})
+
+export const setGrantShortlist = action({ schema: grantShortlistSchema, permission: 'grants.review' }, async (input, user) => {
+  await requireFlag('grants')
+  const { id } = await writeGrantShortlist(input, user.id)
+  revalidatePath(`/admin/grants/applications/${id}`)
+  return { id }
 })
 
 export const reviewGrantDelivery = action({ schema: reviewDeliverySchema, permission: 'grants.review' }, async (input, user) => {

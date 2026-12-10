@@ -135,18 +135,78 @@ describe.skipIf(!url)('Grants PostgreSQL', () => {
     await store.writeGrantDecision({ ...older, outcome: 'REJECTED', note: 'Close this queue fixture.' }, reviewer)
   })
 
+  it('shortlists privately, preserves the applicant list and audits each change once', async () => {
+    const { hasOpenGrant, isMilestoneHeld } = await import('@/lib/project-milestones')
+    const sample = await submitted()
+    await submitted(await extraProject())
+    const before = await queries.listApplicantGrants(owner)
+    const counts = await queries.getGrantReviewCounts()
+    const mark = { ...sample, expectedShortlistedAt: null, shortlisted: true }
+    await expect(store.writeGrantShortlist(mark, owner)).rejects.toThrow('your own application')
+    await expect(store.writeGrantShortlist(mark, reader)).rejects.toThrow('project you belong to')
+    await Promise.all([store.writeGrantShortlist(mark, reviewer), store.writeGrantShortlist(mark, reviewer)])
+
+    const staffCase = await queries.getReviewGrant(sample.id)
+    expect(staffCase).toMatchObject({ status: 'SUBMITTED', shortlistedAt: expect.any(Date), decisions: [] })
+    expect(await queries.getApplicantGrant(owner, sample.id)).not.toHaveProperty('shortlistedAt')
+    expect(await queries.listApplicantGrants(owner)).toEqual(before)
+    expect(await queries.getGrantReviewCounts()).toEqual(counts)
+    expect(await hasOpenGrant(prisma, projectId)).toBe(true)
+    expect(await isMilestoneHeld(prisma, draft.milestones[0]!)).toBe(true)
+    expect((await queries.listReviewGrants({ status: 'SUBMITTED' })).rows.find(({ id }) => id === sample.id)).not.toHaveProperty('shortlistedAt')
+    expect(await prisma.projectActivity.findMany({ where: { targetId: sample.id }, select: { event: true } })).toEqual([{ event: 'submitted' }])
+
+    const remove = { ...mark, shortlisted: false }
+    await expect(store.writeGrantShortlist(remove, reviewer)).rejects.toThrow('changed since')
+    const currentRemove = { ...remove, expectedShortlistedAt: staffCase!.shortlistedAt!.toISOString() }
+    await store.writeGrantShortlist(currentRemove, reviewer)
+    await store.writeGrantShortlist(currentRemove, reviewer)
+    expect(await queries.getReviewGrant(sample.id)).toMatchObject({ shortlistedAt: null })
+    expect(await queries.listApplicantGrants(owner)).toEqual(before)
+    const audits = await prisma.auditLog.findMany({ where: { entityId: sample.id, action: 'grants.shortlist' } })
+    expect(audits.map(({ after }) => after)).toEqual(expect.arrayContaining([{ shortlisted: true }, { shortlisted: false }]))
+    expect(audits).toHaveLength(2)
+  })
+
+  it('serializes competing shortlist and decision writes and keeps decisions independent of shortlist', async () => {
+    const { hasOpenGrant, isMilestoneHeld } = await import('@/lib/project-milestones')
+    const sample = await submitted()
+    const mark = { ...sample, expectedShortlistedAt: null, shortlisted: true }
+    const decision = { ...sample, outcome: 'REJECTED' as const, note: 'Outside the program scope.' }
+    const [, result] = await Promise.allSettled([store.writeGrantShortlist(mark, reviewer), store.writeGrantDecision(decision, reviewer)])
+    expect(result.status).toBe('fulfilled')
+    expect(await queries.getReviewGrant(sample.id)).toMatchObject({ status: 'REJECTED', shortlistedAt: null, decisions: [{ outcome: 'REJECTED' }] })
+    expect(await hasOpenGrant(prisma, projectId)).toBe(false)
+    expect(await isMilestoneHeld(prisma, draft.milestones[0]!)).toBe(false)
+    await expect(store.writeGrantShortlist(mark, reviewer)).rejects.toThrow('changed since')
+  })
+
+  it('clears the shortlist when the applicant withdraws', async () => {
+    const sample = await submitted()
+    const mark = { ...sample, expectedShortlistedAt: null, shortlisted: true }
+    await store.writeGrantShortlist(mark, reviewer)
+    await store.writeGrantWithdrawal(sample.id, owner)
+    expect(await queries.getReviewGrant(sample.id)).toMatchObject({ status: 'WITHDRAWN', shortlistedAt: null })
+    await expect(store.writeGrantShortlist(mark, reviewer)).rejects.toThrow('changed since')
+  })
+
   it('seals and audits once, keeps revised drafts private, and rejects stale or self-review', async () => {
     const sample = await submitted()
     const { id } = sample
     expect(await prisma.projectVersion.findUniqueOrThrow({ where: { id: versionId } })).toMatchObject({ note: 'Submitted for a Mini Grant', sealedAt: expect.any(Date) })
     await expect(store.writeGrantDecision({ ...sample, outcome: 'APPROVED', note: 'Own case' }, owner)).rejects.toThrow('your own application')
+    const mark = { ...sample, expectedShortlistedAt: null, shortlisted: true }
+    await store.writeGrantShortlist(mark, reviewer)
     await store.writeGrantDecision({ ...sample, outcome: 'CHANGES_REQUESTED', note: 'Please clarify deployment.' }, reviewer)
+    expect(await queries.getReviewGrant(id)).toMatchObject({ shortlistedAt: null })
     await store.writeGrantDraft({ ...draft, id, answers: { ...answers, fit: 'A revised answer' } }, owner)
     expect((await queries.getReviewGrant(id))?.answers.fit).toBe('')
     expect((await queries.getApplicantGrant(owner, id))?.answers.fit).toBe('A revised answer')
     await store.writeGrantSubmission({ ...draft, id, answers: { ...answers, fit: 'A revised answer' } }, owner)
     await expect(store.writeGrantDecision({ ...sample, outcome: 'APPROVED', note: 'Old submission' }, reviewer)).rejects.toThrow('changed since')
     const fresh = await queries.getReviewGrant(id)
+    expect(fresh?.shortlistedAt).toBeNull()
+    await expect(store.writeGrantShortlist(mark, reviewer)).rejects.toThrow('changed since')
     expect(fresh?.answers.fit).toBe('A revised answer')
     expect(fresh?.projectVersionId).toBe(versionId)
     expect(await prisma.auditLog.count({ where: { action: 'grants.seal_project_version', entityId: versionId } })).toBe(1)
@@ -339,6 +399,8 @@ describe.skipIf(!url)('Grants PostgreSQL', () => {
   it('sends a newer project version to an application in review', async () => {
     const sample = await submitted()
     const { id } = sample
+    const mark = { ...sample, expectedShortlistedAt: null, shortlisted: true }
+    await store.writeGrantShortlist(mark, reviewer)
     await expect(store.writeGrantVersionUpdate(id, owner)).rejects.toThrow('has not changed')
     const newer = `${versionId}-update`
     const { _max } = await prisma.projectVersion.aggregate({ where: { projectId }, _max: { number: true } })
@@ -347,7 +409,7 @@ describe.skipIf(!url)('Grants PostgreSQL', () => {
     try {
       await expect(store.writeGrantVersionUpdate(id, reader)).rejects.toThrow('Application not found')
       await store.writeGrantVersionUpdate(id, owner)
-      expect(await prisma.grantApplication.findUniqueOrThrow({ where: { id } })).toMatchObject({ status: 'SUBMITTED', projectVersionId: newer })
+      expect(await prisma.grantApplication.findUniqueOrThrow({ where: { id } })).toMatchObject({ status: 'SUBMITTED', projectVersionId: newer, shortlistedAt: null })
       expect(await prisma.projectVersion.findUniqueOrThrow({ where: { id: newer } })).toMatchObject({ note: 'Submitted for a Mini Grant', sealedAt: expect.any(Date) })
       expect(await prisma.projectActivity.findMany({ where: { targetId: id, program: 'grants' } })).toEqual(expect.arrayContaining([
         expect.objectContaining({ event: 'replaced', versionId }),
@@ -355,6 +417,7 @@ describe.skipIf(!url)('Grants PostgreSQL', () => {
       ]))
       // A review form still showing the older submission is refused.
       await expect(store.writeGrantDecision({ ...sample, outcome: 'APPROVED', note: 'Stale' }, reviewer)).rejects.toThrow('changed since')
+      await expect(store.writeGrantShortlist(mark, reviewer)).rejects.toThrow('changed since')
       expect(await queries.getReviewGrant(id)).toMatchObject({ submittedProject: { id: newer, name: 'Updated project' } })
       expect(await queries.getApplicantGrant(owner, id)).toMatchObject({ submittedVersionNumber: (_max.number ?? 1) + 1, currentVersion: { id: newer } })
     } finally {

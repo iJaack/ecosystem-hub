@@ -9,7 +9,8 @@
 7. On submission, seal the project version in the same transaction. Use project activity for every change to a submitted application, including withdrawal. Keep free text and contact details out of project activity and audit summaries.
 8. Audit every successful mutation with `recordAudits` after its transaction commits (`grantTransaction` in `_lib/store.ts`). Record IDs, outcomes and amounts instead of input text. Route errors use the normal application monitoring.
 9. Keep Grants logic in this area. Use shared components without changing unrelated projects or hackathon behavior. No votes, payout steps, or unapproved follow-up policies in this workflow.
-10. Test pure rules and exercise the real write transactions in isolated PostgreSQL. Do not mount area UI in unit tests.
+10. The shortlist is staff-only, applies to the submitted version, and is optional for every decision. Set or clear it from the review case under the same permission, recusal and freshness checks as decisions. Audit shortlist changes without changing applicant-facing timestamps or creating project activity. Clear the mark when the pinned submission changes or leaves review.
+11. Test pure rules and exercise the real write transactions in isolated PostgreSQL. Do not mount area UI in unit tests.
 
 ## PostgreSQL integration tests
 

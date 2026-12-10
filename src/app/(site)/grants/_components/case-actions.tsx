@@ -8,10 +8,11 @@ import { ConfirmButton } from '@/components/confirm-button'
 import { Field } from '@/components/field'
 import { FormDialog } from '@/components/form-dialog'
 import { MilestoneDialog } from '@/components/milestone-dialog'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { useActionToast } from '@/hooks/use-action-toast'
-import { decideGrant, reviewGrantDelivery, saveGrantProjectMilestone, updateGrantVersion, withdrawGrant } from '../_lib/actions'
+import { decideGrant, reviewGrantDelivery, saveGrantProjectMilestone, setGrantShortlist, updateGrantVersion, withdrawGrant } from '../_lib/actions'
 import { DELIVERY_OUTCOMES, GRANT_OUTCOMES } from '../_lib/rules'
 
 type LiveMilestone = { id: string; title: string; description: string | null; deliverable: string | null; targetDate: string; status: string; updatedAt: Date }
@@ -110,14 +111,33 @@ const decisionChoices: ReviewChoice<(typeof GRANT_OUTCOMES)[number]>[] = [
 ]
 
 /** Staff decision on a submitted application. `submittedAt` is the submission this page showed, so a newer one is never decided by a stale page. */
-export function GrantDecisionButtons({ id, submittedAt }: { id: string; submittedAt: string }) {
+export function GrantDecisionButtons({ id, submittedAt, shortlistedAt }: { id: string; submittedAt: string; shortlistedAt: string | null }) {
   const { pending, run } = useActionToast()
+  const shortlisted = shortlistedAt !== null
   return (
-    <ReviewButtons
-      choices={decisionChoices}
-      pending={pending}
-      submit={(outcome, notes) => run(() => decideGrant({ id, submittedAt, outcome, ...notes }), 'Decision recorded')}
-    />
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          variant="outline"
+          aria-disabled={pending}
+          onClick={() => {
+            if (pending) return
+            void run(
+              () => setGrantShortlist({ id, submittedAt, expectedShortlistedAt: shortlistedAt, shortlisted: !shortlisted }),
+              shortlisted ? 'Removed from shortlist' : 'Added to shortlist',
+            )
+          }}
+        >
+          {shortlisted ? 'Remove from shortlist' : 'Shortlist'}
+        </Button>
+        {shortlisted && <Badge variant="secondary">Shortlisted</Badge>}
+      </div>
+      <ReviewButtons
+        choices={decisionChoices}
+        pending={pending}
+        submit={(outcome, notes) => run(() => decideGrant({ id, submittedAt, outcome, ...notes }), 'Decision recorded')}
+      />
+    </div>
   )
 }
 
