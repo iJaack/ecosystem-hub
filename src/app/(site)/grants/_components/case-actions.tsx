@@ -68,7 +68,7 @@ export function UpdateGrantVersionButton({ id, number }: { id: string; number: n
 }
 
 type Notes = { note: string; internalNote: string }
-type ReviewChoice<T> = { outcome: T; label: string; title: string; description: string; icon: React.ReactNode; variant?: 'outline' }
+type ReviewChoice<T> = { outcome: T; label: string; title: string; description: string; icon: React.ReactNode; variant?: 'outline' | 'ghost'; className?: string }
 
 /** One outcome: a button that opens a dialog for the applicant-visible note (required) and the internal note (optional). */
 function ReviewChoiceButton<T extends string>({ choice, pending, submit }: {
@@ -77,10 +77,10 @@ function ReviewChoiceButton<T extends string>({ choice, pending, submit }: {
   const id = useId()
   const empty = { note: '', internalNote: '' }
   const [notes, setNotes] = useState<Notes>(empty)
-  const { outcome, label, title, description, icon, variant } = choice
+  const { outcome, label, title, description, icon, variant, className } = choice
   return (
     <FormDialog
-      trigger={<Button variant={variant} disabled={pending}>{icon} {label}</Button>}
+      trigger={<Button variant={variant} className={className} disabled={pending}>{icon} {label}</Button>}
       title={title}
       description={description}
       submitLabel={label}
@@ -109,10 +109,12 @@ function ReviewButtons<T extends string>({ choices, pending, submit, children }:
   )
 }
 
+const caseActionClass = 'gap-1.5 px-2.5 has-[>svg]:px-2.5'
+
 const decisionChoices: ReviewChoice<(typeof GRANT_OUTCOMES)[number]>[] = [
-  { outcome: 'APPROVED', label: 'Approve', title: 'Approve application', description: 'Approval is the award decision. The team then marks each milestone done on their project, with its delivery link.', icon: <Check aria-hidden /> },
-  { outcome: 'CHANGES_REQUESTED', label: 'Request clarification', title: 'Request clarification', description: 'In your note, list the specific questions to answer or details to provide. The applicant can update and resubmit this application. Funding has not been approved.', icon: <PencilLine aria-hidden />, variant: 'outline' },
-  { outcome: 'REJECTED', label: 'Not approve', title: 'Not approve application', description: 'Closes this application. The project can apply again with a new application.', icon: <X aria-hidden />, variant: 'outline' },
+  { outcome: 'APPROVED', label: 'Approve', title: 'Approve application', description: 'Approval is the award decision. The team then marks each milestone done on their project, with its delivery link.', icon: <Check aria-hidden />, className: `${caseActionClass} border-y-[6px] border-transparent bg-clip-padding` },
+  { outcome: 'CHANGES_REQUESTED', label: 'Request clarification', title: 'Request clarification', description: 'In your note, list the specific questions to answer or details to provide. The applicant can update and resubmit this application. Funding has not been approved.', icon: <PencilLine aria-hidden />, variant: 'ghost', className: caseActionClass },
+  { outcome: 'REJECTED', label: 'Not approve', title: 'Not approve application', description: 'Closes this application. The project can apply again with a new application.', icon: <X aria-hidden />, variant: 'ghost', className: caseActionClass },
 ]
 
 /** Staff decision on a submitted application. `submittedAt` is the submission this page showed, so a newer one is never decided by a stale page. */
@@ -127,7 +129,8 @@ export function GrantDecisionButtons({ id, submittedAt, shortlistedAt }: { id: s
     >
       <div className="flex shrink-0 items-center gap-2">
         <Button
-          variant="outline"
+          variant="ghost"
+          className={caseActionClass}
           aria-disabled={pending}
           onClick={() => {
             if (pending) return
