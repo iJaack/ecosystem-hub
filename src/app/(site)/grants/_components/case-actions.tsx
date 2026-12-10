@@ -98,10 +98,15 @@ function ReviewChoiceButton<T extends string>({ choice, pending, submit }: {
   )
 }
 
-function ReviewButtons<T extends string>({ choices, pending, submit }: {
-  choices: ReviewChoice<T>[]; pending: boolean; submit: (outcome: T, notes: Notes) => Promise<boolean>
+function ReviewButtons<T extends string>({ choices, pending, submit, children }: {
+  choices: ReviewChoice<T>[]; pending: boolean; submit: (outcome: T, notes: Notes) => Promise<boolean>; children?: React.ReactNode
 }) {
-  return <div className="flex flex-wrap gap-2">{choices.map((choice) => <ReviewChoiceButton key={choice.outcome} choice={choice} pending={pending} submit={submit} />)}</div>
+  return (
+    <div className="flex flex-wrap gap-2">
+      {children}
+      {choices.map((choice) => <ReviewChoiceButton key={choice.outcome} choice={choice} pending={pending} submit={submit} />)}
+    </div>
+  )
 }
 
 const decisionChoices: ReviewChoice<(typeof GRANT_OUTCOMES)[number]>[] = [
@@ -115,8 +120,12 @@ export function GrantDecisionButtons({ id, submittedAt, shortlistedAt }: { id: s
   const { pending, run } = useActionToast()
   const shortlisted = shortlistedAt !== null
   return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2">
+    <ReviewButtons
+      choices={decisionChoices}
+      pending={pending}
+      submit={(outcome, notes) => run(() => decideGrant({ id, submittedAt, outcome, ...notes }), 'Decision recorded')}
+    >
+      <div className="flex shrink-0 items-center gap-2">
         <Button
           variant="outline"
           aria-disabled={pending}
@@ -132,12 +141,7 @@ export function GrantDecisionButtons({ id, submittedAt, shortlistedAt }: { id: s
         </Button>
         {shortlisted && <Badge variant="secondary">Shortlisted</Badge>}
       </div>
-      <ReviewButtons
-        choices={decisionChoices}
-        pending={pending}
-        submit={(outcome, notes) => run(() => decideGrant({ id, submittedAt, outcome, ...notes }), 'Decision recorded')}
-      />
-    </div>
+    </ReviewButtons>
   )
 }
 
