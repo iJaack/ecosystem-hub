@@ -4,11 +4,11 @@ import Link from 'next/link'
 import { Menu } from 'lucide-react'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 
-/** Main nav below `md` - the inline links don't fit next to the logo on phones. */
+/** Main nav below `lg`, where the signed-in links do not fit on one line. */
 export function MobileNav({ signedIn, grantsOn = false }: { signedIn: boolean; grantsOn?: boolean }) {
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger className="flex size-11 items-center justify-center rounded-lg text-fg-muted hover:text-fg-heading md:hidden" aria-label="Open menu">
+      <DropdownMenuTrigger className="flex size-11 items-center justify-center rounded-lg text-fg-muted hover:text-fg-heading lg:hidden" aria-label="Open menu">
         <Menu className="size-5" aria-hidden />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-48">
