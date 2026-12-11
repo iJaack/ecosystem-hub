@@ -29,6 +29,8 @@ model GrantApplication {
   status           GrantStatus     @default(DRAFT)
   answers          Json
   submittedAt      DateTime?
+  /// UTC quarter of first submission. Assigned by the database when submittedAt is first set.
+  reviewBatchStart DateTime?
   createdAt        DateTime        @default(now())
   updatedAt        DateTime        @updatedAt
   milestones       GrantMilestone[]
@@ -37,6 +39,7 @@ model GrantApplication {
   @@index([applicantId, updatedAt])
   @@index([status, submittedAt])
   @@index([submittedAt])
+  @@index([reviewBatchStart(sort: Desc), submittedAt(sort: Desc)])
   @@index([projectId])
   @@index([projectVersionId])
   @@map("grant_applications")

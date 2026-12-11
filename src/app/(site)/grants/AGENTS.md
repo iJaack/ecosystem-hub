@@ -10,6 +10,7 @@
 8. Audit every successful mutation with `recordAudits` after its transaction commits (`grantTransaction` in `_lib/store.ts`). Record IDs, outcomes and amounts instead of input text. Route errors use the normal application monitoring.
 9. Keep Grants logic in this area. Use shared components without changing unrelated projects or hackathon behavior. No votes, payout steps, or unapproved follow-up policies in this workflow.
 10. Test pure rules and exercise the real write transactions in isolated PostgreSQL. Do not mount area UI in unit tests.
+11. Staff queue batches use UTC calendar quarters from the first successful submission. `reviewBatchStart` is assigned by the database when `submittedAt` is first set, and only the staff queue reads it. Later submissions and project version updates keep the original batch. Historical cases without a recorded first submission stay visible as Unassigned. Batch membership carries no applicant deadline or decision.
 
 ## PostgreSQL integration tests
 
