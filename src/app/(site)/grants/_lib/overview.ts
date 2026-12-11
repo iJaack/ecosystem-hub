@@ -10,7 +10,7 @@ export const grantsOverview: OverviewSource[] = [{
     const { applications, evidence } = await getGrantReviewCounts()
     return { todos: [
       { label: 'Grant applications awaiting review', count: applications, href: '/admin/grants?status=SUBMITTED' },
-      { label: 'Grant milestone deliveries awaiting review', count: evidence, href: '/admin/grants?status=APPROVED' },
+      { label: 'Grant milestone deliveries awaiting review', count: evidence, href: '/admin/grants?stage=winners' },
     ] }
   },
 }]

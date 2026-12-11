@@ -4,6 +4,7 @@ import { prisma } from '@/lib/db'
 import { draftAnswersSchema, type GrantAnswers } from './schemas'
 import { canActOnGrant, grantMilestoneState, milestoneChanged, OPEN_GRANT_STATUSES, type GrantStatus } from './rules'
 import { getSubmittedGrantProject } from './applicant-queries'
+import type { GrantReviewStage } from './review'
 
 export const GRANT_REVIEW_PAGE_SIZE = 25
 const reviewOrder = [{ submittedAt: 'desc' }, { id: 'desc' }] satisfies Prisma.GrantApplicationOrderByWithRelationInput[]
@@ -123,11 +124,19 @@ export async function getApplicantGrant(userId: string, id: string) {
   return { ...grant, onTeam, milestones: onTeam ? grant.milestones : grant.milestones.map((m) => ({ ...m, live: null, evidence: [], changed: false })) }
 }
 
-function reviewWhere(status?: GrantStatus, q?: string): Prisma.GrantApplicationWhereInput {
+type ReviewScope = { reviewerId: string; stage?: GrantReviewStage; status?: GrantStatus; q?: string }
+
+function independentReviewerWhere(reviewerId: string): Prisma.GrantApplicationWhereInput {
+  return { applicantId: { not: reviewerId }, project: { members: { none: { userId: reviewerId } } } }
+}
+
+function reviewWhere({ reviewerId, stage, status, q }: ReviewScope): Prisma.GrantApplicationWhereInput {
   const contains = q?.replaceAll('\0', '').replace(/[\\%_]/g, '\\$&')
   const name = contains ? { contains, mode: 'insensitive' as const } : undefined
   return {
-    status: !status || status === 'DRAFT' ? { not: 'DRAFT' } : status,
+    status: stage === 'winners' ? 'APPROVED' : status && status !== 'DRAFT' ? status
+      : stage === 'shortlist' ? { in: ['SUBMITTED', 'CHANGES_REQUESTED'] } : { not: 'DRAFT' },
+    ...(stage === 'shortlist' && { shortlistedAt: { not: null }, ...independentReviewerWhere(reviewerId) }),
     ...(name && { OR: [
       { applicant: { name } },
       { projectVersion: { name } },
@@ -137,21 +146,36 @@ function reviewWhere(status?: GrantStatus, q?: string): Prisma.GrantApplicationW
   }
 }
 
-export async function listReviewGrants({ status, q, page = 1 }: { status?: GrantStatus; q?: string; page?: number } = {}) {
-  const where = reviewWhere(status, q)
+export async function listReviewGrants({ page = 1, ...scope }: ReviewScope & { page?: number }) {
+  const where = reviewWhere(scope)
   const [rows, total] = await Promise.all([
-    prisma.grantApplication.findMany({ where, select: listSelect, orderBy: reviewOrder, skip: (page - 1) * GRANT_REVIEW_PAGE_SIZE, take: GRANT_REVIEW_PAGE_SIZE }),
+    prisma.grantApplication.findMany({
+      where, orderBy: reviewOrder, skip: (page - 1) * GRANT_REVIEW_PAGE_SIZE, take: GRANT_REVIEW_PAGE_SIZE,
+      select: {
+        ...listSelect, applicantId: true, shortlistedAt: true,
+        project: { select: { ...listSelect.project.select, members: { where: { userId: scope.reviewerId }, select: { userId: true } } } },
+      },
+    }),
     prisma.grantApplication.count({ where }),
   ])
-  return { rows: rows.map(grantRow), total }
+  return { rows: rows.map((row) => ({
+    ...grantRow(row),
+    shortlisted: row.shortlistedAt !== null && canActOnGrant(row.applicantId, scope.reviewerId, row.project.members.length > 0),
+  })), total }
 }
 
-export async function getNextReviewGrant({ id, submittedAt, reviewerId, status, q }: {
-  id: string; submittedAt: Date; reviewerId: string; status?: GrantStatus; q?: string
-}) {
-  if (status && status !== 'SUBMITTED') return null
-  const where = { ...reviewWhere('SUBMITTED', q), applicantId: { not: reviewerId }, id: { not: id },
-    project: { members: { none: { userId: reviewerId } } }, }
+export async function getGrantReviewStageCounts(reviewerId: string, q?: string) {
+  const [applications, shortlist, winners] = await Promise.all([
+    prisma.grantApplication.count({ where: reviewWhere({ reviewerId, q }) }),
+    prisma.grantApplication.count({ where: reviewWhere({ reviewerId, q, stage: 'shortlist' }) }),
+    prisma.grantApplication.count({ where: reviewWhere({ reviewerId, q, stage: 'winners' }) }),
+  ])
+  return { applications, shortlist, winners }
+}
+
+export async function getNextReviewGrant({ id, submittedAt, ...scope }: ReviewScope & { id: string; submittedAt: Date }) {
+  if (scope.stage === 'winners' || (scope.status && scope.status !== 'SUBMITTED')) return null
+  const where = { ...reviewWhere({ ...scope, status: 'SUBMITTED' }), ...independentReviewerWhere(scope.reviewerId), id: { not: id } }
   const find = (where: Prisma.GrantApplicationWhereInput) =>
     prisma.grantApplication.findFirst({ where, select: { id: true }, orderBy: reviewOrder })
   return await find({ AND: [where, { OR: [

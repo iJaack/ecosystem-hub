@@ -49,6 +49,7 @@ export const decideGrant = action({ schema: decideGrantSchema, permission: 'gran
 export const setGrantShortlist = action({ schema: grantShortlistSchema, permission: 'grants.review' }, async (input, user) => {
   await requireFlag('grants')
   const { id } = await writeGrantShortlist(input, user.id)
+  revalidatePath('/admin/grants')
   revalidatePath(`/admin/grants/applications/${id}`)
   return { id }
 })

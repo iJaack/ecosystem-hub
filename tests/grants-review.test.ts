@@ -26,7 +26,10 @@ describe('grant review display rules', () => {
   })
 
   it('parses review list context', () => {
-    expect(grantReviewParams({ q: [' Project & name ', 'ignore'], status: 'SUBMITTED', page: '2' })).toEqual({ q: 'Project & name', status: 'SUBMITTED', page: 2 })
-    expect(grantReviewParams({ status: 'DRAFT', page: 'invalid' })).toEqual({ q: undefined, status: undefined, page: 1 })
+    expect(grantReviewParams({ stage: 'shortlist', q: 'match', status: 'APPROVED' })).toEqual({ stage: 'shortlist', q: 'match', status: undefined, page: 1 })
+    expect(grantReviewParams({ stage: ['winners', 'shortlist'] }).stage).toBe('winners')
+    expect(grantReviewParams({ stage: 'unknown' }).stage).toBe('applications')
+    expect(grantReviewParams({ q: [' Project & name ', 'ignore'], status: 'SUBMITTED', page: '2' })).toEqual({ stage: 'applications', q: 'Project & name', status: 'SUBMITTED', page: 2 })
+    expect(grantReviewParams({ status: 'DRAFT', page: 'invalid' })).toEqual({ stage: 'applications', q: undefined, status: undefined, page: 1 })
   })
 })

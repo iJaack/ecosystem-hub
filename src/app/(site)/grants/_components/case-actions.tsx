@@ -8,7 +8,6 @@ import { ConfirmButton } from '@/components/confirm-button'
 import { Field } from '@/components/field'
 import { FormDialog } from '@/components/form-dialog'
 import { MilestoneDialog } from '@/components/milestone-dialog'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { useActionToast } from '@/hooks/use-action-toast'
@@ -110,40 +109,43 @@ function ReviewButtons<T extends string>({ choices, pending, submit, children }:
 }
 
 const caseActionClass = 'gap-1.5 px-2.5 has-[>svg]:px-2.5'
+const primaryCaseActionClass = `${caseActionClass} border-y-[6px] border-transparent bg-clip-padding`
 
 const decisionChoices: ReviewChoice<(typeof GRANT_OUTCOMES)[number]>[] = [
-  { outcome: 'APPROVED', label: 'Approve', title: 'Approve application', description: 'Approval is the award decision. The team then marks each milestone done on their project, with its delivery link.', icon: <Check aria-hidden />, className: `${caseActionClass} border-y-[6px] border-transparent bg-clip-padding` },
+  { outcome: 'APPROVED', label: 'Approve grant', title: 'Approve application', description: 'Approval is the award decision. The team then marks each milestone done on their project, with its delivery link.', icon: <Check aria-hidden />, className: primaryCaseActionClass },
   { outcome: 'CHANGES_REQUESTED', label: 'Request clarification', title: 'Request clarification', description: 'In your note, list the specific questions to answer or details to provide. The applicant can update and resubmit this application. Funding has not been approved.', icon: <PencilLine aria-hidden />, variant: 'ghost', className: caseActionClass },
   { outcome: 'REJECTED', label: 'Not approve', title: 'Not approve application', description: 'Closes this application. The project can apply again with a new application.', icon: <X aria-hidden />, variant: 'ghost', className: caseActionClass },
 ]
 
 /** Staff decision on a submitted application. `submittedAt` is the submission this page showed, so a newer one is never decided by a stale page. */
-export function GrantDecisionButtons({ id, submittedAt, shortlistedAt }: { id: string; submittedAt: string; shortlistedAt: string | null }) {
+export function GrantDecisionButtons({ id, submittedAt, shortlistedAt, winnersHref }: { id: string; submittedAt: string; shortlistedAt: string | null; winnersHref: string }) {
   const { pending, run } = useActionToast()
+  const router = useRouter()
   const shortlisted = shortlistedAt !== null
   return (
     <ReviewButtons
-      choices={decisionChoices}
+      choices={shortlisted ? decisionChoices : decisionChoices.filter(({ outcome }) => outcome !== 'APPROVED')}
       pending={pending}
-      submit={(outcome, notes) => run(() => decideGrant({ id, submittedAt, outcome, ...notes }), 'Decision recorded')}
+      submit={(outcome, notes) => run(
+        () => decideGrant({ id, submittedAt, outcome, ...notes }),
+        'Decision recorded',
+        outcome === 'APPROVED' ? () => router.push(winnersHref) : undefined,
+      )}
     >
-      <div className="flex shrink-0 items-center gap-2">
-        <Button
-          variant="ghost"
-          className={caseActionClass}
-          aria-disabled={pending}
-          onClick={() => {
-            if (pending) return
-            void run(
-              () => setGrantShortlist({ id, submittedAt, expectedShortlistedAt: shortlistedAt, shortlisted: !shortlisted }),
-              shortlisted ? 'Removed from shortlist' : 'Added to shortlist',
-            )
-          }}
-        >
-          {shortlisted ? 'Remove from shortlist' : 'Shortlist'}
-        </Button>
-        {shortlisted && <Badge variant="secondary">Shortlisted</Badge>}
-      </div>
+      <Button
+        variant={shortlisted ? 'ghost' : 'default'}
+        className={shortlisted ? caseActionClass : primaryCaseActionClass}
+        aria-disabled={pending}
+        onClick={() => {
+          if (pending) return
+          void run(
+            () => setGrantShortlist({ id, submittedAt, expectedShortlistedAt: shortlistedAt, shortlisted: !shortlisted }),
+            shortlisted ? 'Removed from shortlist' : 'Added to shortlist',
+          )
+        }}
+      >
+        {shortlisted ? 'Remove from shortlist' : 'Shortlist'}
+      </Button>
     </ReviewButtons>
   )
 }

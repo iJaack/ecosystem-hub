@@ -3,11 +3,19 @@ import { GRANT_STATUSES } from './rules'
 
 export const GRANT_REVIEW_STATUSES = GRANT_STATUSES.filter((status) => status !== 'DRAFT')
 
-type ReviewParams = Partial<Record<'status' | 'q' | 'page', string | string[]>>
+export const GRANT_REVIEW_STAGES = ['applications', 'shortlist', 'winners'] as const
+export type GrantReviewStage = (typeof GRANT_REVIEW_STAGES)[number]
+export const grantReviewStageLabels: Record<GrantReviewStage, string> = {
+  applications: 'Applications', shortlist: 'Shortlist', winners: 'Winners',
+}
+
+export type ReviewParams = Partial<Record<'stage' | 'status' | 'q' | 'page', string | string[]>>
 
 export function grantReviewParams(query: ReviewParams) {
+  const stage = GRANT_REVIEW_STAGES.find((value) => value === textParam(query.stage)) ?? 'applications'
   return {
-    status: GRANT_REVIEW_STATUSES.find((status) => status === textParam(query.status)),
+    stage,
+    status: stage === 'applications' ? GRANT_REVIEW_STATUSES.find((status) => status === textParam(query.status)) : undefined,
     q: textParam(query.q),
     page: pageParam(query.page),
   }
